@@ -38,6 +38,7 @@ class OverlayManager {
             panel.backgroundColor = .clear
             panel.hasShadow = false
             panel.ignoresMouseEvents = false
+            panel.alphaValue = 0
             panel.contentView = NSHostingView(rootView: view)
 
             if isPrimary {
@@ -46,6 +47,14 @@ class OverlayManager {
                 panel.orderFrontRegardless()
             }
             overlayWindows.append(panel)
+        }
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 3.0
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            for window in overlayWindows {
+                window.animator().alphaValue = 1
+            }
         }
 
         isCompactMode = false
@@ -99,8 +108,14 @@ class OverlayManager {
         effectView.addSubview(hostingView)
 
         panel.contentView = effectView
+        panel.alphaValue = 0
 
         panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 3.0
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().alphaValue = 1
+        }
         compactPanel = panel
         isCompactMode = true
         installKeyMonitor(timerManager: timerManager)

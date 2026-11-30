@@ -104,8 +104,8 @@ enum UpdateError: LocalizedError {
 class UpdateManager {
     static let shared = UpdateManager()
 
-    private let owner = "deseven"
-    private let repo = "iCanHazRepose"
+    private let owner = AppConstants.githubOwner
+    private let repo = AppConstants.githubRepo
     private let session = URLSession.shared
 
     /// Interval between automatic update checks.

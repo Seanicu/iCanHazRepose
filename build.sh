@@ -9,6 +9,11 @@ loc="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 logFile="$loc/build.log"
 logMark=1
 
+# Prefer full Xcode toolchain when available (needed for SwiftUI macro plugins)
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+    export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+fi
+
 # Load .env if present
 if [ -f "$loc/.env" ]; then
     set -a
@@ -106,7 +111,7 @@ do_clean_dist() {
     rm -rf "$loc/dist/$shortName.zip"
     rm -rf "$loc/dist/$shortName-dev.zip"
     rm -rf "$loc/dist/$shortName.dmg"
-    rm -rf "$loc/dist/$name"
+    rm -rf "$loc/dist/$name" "$loc/dist/${name}-arm64" "$loc/dist/${name}-x86_64"
     mkdir -p "$loc/dist"
 }
 
@@ -120,17 +125,24 @@ do_clean_build() {
 
 do_compile_arm64() {
     swift build -c "$buildConfig" --arch arm64
+    local binDir
+    binDir="$(swift build -c "$buildConfig" --arch arm64 --show-bin-path)"
+    cp "$binDir/$name" "$loc/dist/${name}-arm64"
 }
 
 do_compile_x86_64() {
     swift build -c "$buildConfig" --arch x86_64
+    local binDir
+    binDir="$(swift build -c "$buildConfig" --arch x86_64 --show-bin-path)"
+    cp "$binDir/$name" "$loc/dist/${name}-x86_64"
 }
 
 do_create_universal() {
     lipo -create \
-        "$loc/.build/arm64-apple-macosx/$buildConfig/$name" \
-        "$loc/.build/x86_64-apple-macosx/$buildConfig/$name" \
+        "$loc/dist/${name}-arm64" \
+        "$loc/dist/${name}-x86_64" \
         -output "$loc/dist/$name"
+    rm -f "$loc/dist/${name}-arm64" "$loc/dist/${name}-x86_64"
 }
 
 do_create_bundle() {
@@ -138,10 +150,11 @@ do_create_bundle() {
     mkdir -p "$loc/dist/$name.app/Contents/Resources"
 
     if [ "$mode" = "dev" ]; then
-        cp "$loc/.build/arm64-apple-macosx/$buildConfig/$name" "$loc/dist/$name.app/Contents/MacOS/$name"
+        cp "$loc/dist/${name}-arm64" "$loc/dist/$name.app/Contents/MacOS/$name"
+        rm -f "$loc/dist/${name}-arm64"
     else
         cp "$loc/dist/$name" "$loc/dist/$name.app/Contents/MacOS/$name"
-        rm "$loc/dist/$name"
+        rm -f "$loc/dist/$name"
     fi
 
     cp "$loc/Info.plist" "$loc/dist/$name.app/Contents/Info.plist"
@@ -176,17 +189,27 @@ do_create_dmg() {
     rm -rf "$dmgStaging"
     mkdir -p "$dmgStaging"
     cp -R "$loc/dist/$name.app" "$dmgStaging/"
-    create-dmg \
-        --volname "$name" \
-        --volicon "$loc/res/main.icns" \
-        --background "$loc/res/dmg/bg.png" \
-        --window-pos 200 120 \
-        --window-size 640 520 \
-        --icon-size 128 \
-        --icon "$name.app" 192 350 \
-        --app-drop-link 448 350 \
-        "$loc/dist/$shortName.dmg" \
-        "$dmgStaging"
+    if command -v create-dmg >/dev/null 2>&1; then
+        create-dmg \
+            --volname "$name" \
+            --volicon "$loc/res/main.icns" \
+            --background "$loc/res/dmg/bg.png" \
+            --window-pos 200 120 \
+            --window-size 640 520 \
+            --icon-size 128 \
+            --icon "$name.app" 192 350 \
+            --app-drop-link 448 350 \
+            "$loc/dist/$shortName.dmg" \
+            "$dmgStaging"
+    else
+        ln -s /Applications "$dmgStaging/Applications"
+        hdiutil create \
+            -volname "$name" \
+            -srcfolder "$dmgStaging" \
+            -ov \
+            -format UDZO \
+            "$loc/dist/$shortName.dmg"
+    fi
     rm -rf "$dmgStaging"
 }
 

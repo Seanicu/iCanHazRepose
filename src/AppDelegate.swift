@@ -13,11 +13,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
     // Menu items that need updating
     private var statusMenuItem: NSMenuItem!
     private var pauseResumeMenuItem: NSMenuItem!
+    private var takeBreakNowMenuItem: NSMenuItem!
     private var workIntervalMenu: NSMenu!
     private var breakDurationMenu: NSMenu!
+    private var idleThresholdMenu: NSMenu!
+    private var languageMenu: NSMenu!
     private var pauseDuringMeetingsMenuItem: NSMenuItem!
     private var allowSkipMenuItem: NSMenuItem!
     private var pauseWhenIdleMenuItem: NSMenuItem!
+    private var addIdleTimeMenuItem: NSMenuItem!
     private var muteSoundsMenuItem: NSMenuItem!
     private var hideMenuBarTimerMenuItem: NSMenuItem!
     private var launchAtLoginMenuItem: NSMenuItem!
@@ -29,6 +33,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
     private let workIntervalOptions = [5, 10, 15, 20, 25, 30, 45, 60, 90]
     private let breakDurationOptions = [20, 30, 60, 120, 300, 600]
     #endif
+    // 0 means Auto (1 min + break duration)
+    private let idleThresholdOptions = [0, 30, 60, 120, 180, 300, 600]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         timerManager = TimerManager()
@@ -61,21 +67,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         menu.addItem(.separator())
 
         // Pause / Resume
-        pauseResumeMenuItem = NSMenuItem(title: "Pause Timer", action: #selector(togglePause), keyEquivalent: "p")
+        pauseResumeMenuItem = NSMenuItem(title: L10n.pauseTimer, action: #selector(togglePause), keyEquivalent: "p")
         pauseResumeMenuItem.target = self
         menu.addItem(pauseResumeMenuItem)
 
-        let restartItem = NSMenuItem(title: "Restart Timer", action: #selector(restartTimer), keyEquivalent: "r")
+        let restartItem = NSMenuItem(title: L10n.restartTimer, action: #selector(restartTimer), keyEquivalent: "r")
         restartItem.target = self
         menu.addItem(restartItem)
+
+        takeBreakNowMenuItem = NSMenuItem(title: L10n.takeBreakNow, action: #selector(takeBreakNow), keyEquivalent: "b")
+        takeBreakNowMenuItem.target = self
+        menu.addItem(takeBreakNowMenuItem)
 
         menu.addItem(.separator())
 
         // Work Interval submenu
-        let workItem = NSMenuItem(title: "Work Interval", action: nil, keyEquivalent: "")
+        let workItem = NSMenuItem(title: L10n.workInterval, action: nil, keyEquivalent: "")
         workIntervalMenu = NSMenu()
         for minutes in workIntervalOptions {
-            let item = NSMenuItem(title: "\(minutes) min", action: #selector(setWorkInterval(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: L10n.formatMinutes(minutes), action: #selector(setWorkInterval(_:)), keyEquivalent: "")
             item.target = self
             item.tag = minutes
             workIntervalMenu.addItem(item)
@@ -84,10 +94,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         menu.addItem(workItem)
 
         // Break Duration submenu
-        let breakItem = NSMenuItem(title: "Break Duration", action: nil, keyEquivalent: "")
+        let breakItem = NSMenuItem(title: L10n.breakDuration, action: nil, keyEquivalent: "")
         breakDurationMenu = NSMenu()
         for seconds in breakDurationOptions {
-            let item = NSMenuItem(title: formatBreakDuration(seconds), action: #selector(setBreakDuration(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: L10n.formatDuration(seconds), action: #selector(setBreakDuration(_:)), keyEquivalent: "")
             item.target = self
             item.tag = seconds
             breakDurationMenu.addItem(item)
@@ -95,47 +105,85 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         breakItem.submenu = breakDurationMenu
         menu.addItem(breakItem)
 
-        menu.addItem(.separator())
+        // Advanced Settings submenu
+        let advancedItem = NSMenuItem(title: L10n.advancedSettings, action: nil, keyEquivalent: "")
+        let advancedMenu = NSMenu()
 
-        // Toggles
-        pauseDuringMeetingsMenuItem = NSMenuItem(title: "Pause During Meetings", action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
+        pauseDuringMeetingsMenuItem = NSMenuItem(title: L10n.pauseDuringMeetings, action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
         pauseDuringMeetingsMenuItem.target = self
         pauseDuringMeetingsMenuItem.representedObject = SettingsKey.pauseDuringMeetings
-        menu.addItem(pauseDuringMeetingsMenuItem)
+        advancedMenu.addItem(pauseDuringMeetingsMenuItem)
 
-        pauseWhenIdleMenuItem = NSMenuItem(title: "Pause When Idle", action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
+        pauseWhenIdleMenuItem = NSMenuItem(title: L10n.pauseWhenIdle, action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
         pauseWhenIdleMenuItem.target = self
         pauseWhenIdleMenuItem.representedObject = SettingsKey.pauseWhenIdle
-        menu.addItem(pauseWhenIdleMenuItem)
+        advancedMenu.addItem(pauseWhenIdleMenuItem)
 
-        allowSkipMenuItem = NSMenuItem(title: "Allow Skip Break", action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
+        addIdleTimeMenuItem = NSMenuItem(title: L10n.addIdleTimeInsteadOfReset, action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
+        addIdleTimeMenuItem.target = self
+        addIdleTimeMenuItem.representedObject = SettingsKey.addIdleTimeInsteadOfReset
+        advancedMenu.addItem(addIdleTimeMenuItem)
+
+        // Idle Threshold submenu (nested inside Advanced Settings)
+        let idleItem = NSMenuItem(title: L10n.idleThreshold, action: nil, keyEquivalent: "")
+        idleThresholdMenu = NSMenu()
+        for seconds in idleThresholdOptions {
+            let title = seconds == 0 ? L10n.idleThresholdAuto : L10n.formatDuration(seconds)
+            let item = NSMenuItem(title: title, action: #selector(setIdleThreshold(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = seconds
+            idleThresholdMenu.addItem(item)
+        }
+        idleItem.submenu = idleThresholdMenu
+        advancedMenu.addItem(idleItem)
+
+        advancedMenu.addItem(.separator())
+
+        allowSkipMenuItem = NSMenuItem(title: L10n.allowSkipBreak, action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
         allowSkipMenuItem.target = self
         allowSkipMenuItem.representedObject = SettingsKey.allowSkipBreak
-        menu.addItem(allowSkipMenuItem)
+        advancedMenu.addItem(allowSkipMenuItem)
 
-        muteSoundsMenuItem = NSMenuItem(title: "Mute Sounds", action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
+        muteSoundsMenuItem = NSMenuItem(title: L10n.muteSounds, action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
         muteSoundsMenuItem.target = self
         muteSoundsMenuItem.representedObject = SettingsKey.muteSounds
-        menu.addItem(muteSoundsMenuItem)
+        advancedMenu.addItem(muteSoundsMenuItem)
 
-        hideMenuBarTimerMenuItem = NSMenuItem(title: "Hide Timer in Menu Bar", action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
+        advancedItem.submenu = advancedMenu
+        menu.addItem(advancedItem)
+
+        menu.addItem(.separator())
+
+        hideMenuBarTimerMenuItem = NSMenuItem(title: L10n.hideMenuBarTimer, action: #selector(toggleBoolSetting(_:)), keyEquivalent: "")
         hideMenuBarTimerMenuItem.target = self
         hideMenuBarTimerMenuItem.representedObject = SettingsKey.hideMenuBarTimer
         menu.addItem(hideMenuBarTimerMenuItem)
 
         menu.addItem(.separator())
 
-        launchAtLoginMenuItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        // Language submenu
+        let languageItem = NSMenuItem(title: L10n.languageMenu, action: nil, keyEquivalent: "")
+        languageMenu = NSMenu()
+        for lang in AppLanguage.allCases {
+            let item = NSMenuItem(title: lang.displayName, action: #selector(setLanguage(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = lang.rawValue
+            languageMenu.addItem(item)
+        }
+        languageItem.submenu = languageMenu
+        menu.addItem(languageItem)
+
+        launchAtLoginMenuItem = NSMenuItem(title: L10n.launchAtLogin, action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
         launchAtLoginMenuItem.target = self
         menu.addItem(launchAtLoginMenuItem)
 
         menu.addItem(.separator())
 
-        let aboutItem = NSMenuItem(title: "About \(AppConstants.appName)", action: #selector(showAbout), keyEquivalent: "")
+        let aboutItem = NSMenuItem(title: L10n.aboutApp, action: #selector(showAbout), keyEquivalent: "")
         aboutItem.target = self
         menu.addItem(aboutItem)
 
-        let quitItem = NSMenuItem(title: "Quit \(AppConstants.appName)", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L10n.quitApp, action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -161,14 +209,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         switch timerManager.state {
         case .working:
             if timerManager.isInMeeting {
-                statusMenuItem.title = "In meeting"
+                statusMenuItem.title = L10n.statusInMeeting
             } else {
-                statusMenuItem.title = "Next break in \(formatTime(timerManager.remainingSeconds))"
+                statusMenuItem.title = L10n.statusNextBreak(formatTime(timerManager.remainingSeconds))
             }
         case .onBreak:
-            statusMenuItem.title = "On a break"
+            statusMenuItem.title = L10n.statusOnBreak
         case .paused:
-            statusMenuItem.title = timerManager.pauseStatusText ?? "Paused"
+            statusMenuItem.title = timerManager.pauseStatusText ?? L10n.statusPaused
         }
     }
 
@@ -178,16 +226,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         // Pause / Resume
         switch timerManager.state {
         case .working:
-            pauseResumeMenuItem.title = "Pause Timer"
+            pauseResumeMenuItem.title = L10n.pauseTimer
             pauseResumeMenuItem.isEnabled = true
             pauseResumeMenuItem.isHidden = false
         case .paused:
-            pauseResumeMenuItem.title = "Resume Timer"
+            pauseResumeMenuItem.title = L10n.resumeTimer
             pauseResumeMenuItem.isEnabled = timerManager.currentPauseReason != .meeting && timerManager.currentPauseReason != .breakPending
             pauseResumeMenuItem.isHidden = false
         default:
             pauseResumeMenuItem.isHidden = true
         }
+
+        // Take Break Now
+        takeBreakNowMenuItem.isEnabled = timerManager.state != .onBreak
 
         // Work interval checkmarks
         let currentWork = UserDefaults.standard.integer(forKey: SettingsKey.workDurationMinutes)
@@ -201,9 +252,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
             item.state = item.tag == currentBreak ? .on : .off
         }
 
+        // Idle threshold checkmarks
+        let currentIdle = UserDefaults.standard.integer(forKey: SettingsKey.idleThresholdSeconds)
+        for item in idleThresholdMenu.items {
+            item.state = item.tag == currentIdle ? .on : .off
+        }
+
+        // Language checkmarks
+        let currentLang = L10n.language.rawValue
+        for item in languageMenu.items {
+            item.state = (item.representedObject as? String) == currentLang ? .on : .off
+        }
+
         // Toggle states
         pauseDuringMeetingsMenuItem.state = UserDefaults.standard.bool(forKey: SettingsKey.pauseDuringMeetings) ? .on : .off
         pauseWhenIdleMenuItem.state = UserDefaults.standard.bool(forKey: SettingsKey.pauseWhenIdle) ? .on : .off
+        addIdleTimeMenuItem.state = UserDefaults.standard.bool(forKey: SettingsKey.addIdleTimeInsteadOfReset) ? .on : .off
         allowSkipMenuItem.state = UserDefaults.standard.bool(forKey: SettingsKey.allowSkipBreak) ? .on : .off
         muteSoundsMenuItem.state = UserDefaults.standard.bool(forKey: SettingsKey.muteSounds) ? .on : .off
         hideMenuBarTimerMenuItem.state = UserDefaults.standard.bool(forKey: SettingsKey.hideMenuBarTimer) ? .on : .off
@@ -242,11 +306,31 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
             }
         }
 
-        statusItem.button?.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
-        if UserDefaults.standard.bool(forKey: SettingsKey.hideMenuBarTimer) {
-            statusItem.button?.title = ""
+        guard let button = statusItem.button else { return }
+        button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+        button.wantsLayer = true
+
+        if timerManager.isInBreakWarning {
+            let text = " \(timerManager.menuBarText) "
+            button.attributedTitle = NSAttributedString(
+                string: text,
+                attributes: [
+                    .foregroundColor: NSColor.white,
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold),
+                ]
+            )
+            button.contentTintColor = .white
+            button.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.9).cgColor
+            button.layer?.cornerRadius = 5
         } else {
-            statusItem.button?.title = " \(timerManager.menuBarText)"
+            button.contentTintColor = nil
+            button.layer?.backgroundColor = NSColor.clear.cgColor
+            button.layer?.cornerRadius = 0
+            if UserDefaults.standard.bool(forKey: SettingsKey.hideMenuBarTimer) {
+                button.title = ""
+            } else {
+                button.title = " \(timerManager.menuBarText)"
+            }
         }
     }
 
@@ -259,6 +343,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
     @objc private func restartTimer() {
         Log.info("Timer restarted by user")
         timerManager.start()
+    }
+
+    @objc private func takeBreakNow() {
+        timerManager.triggerBreakNow()
     }
 
     @objc private func setWorkInterval(_ sender: NSMenuItem) {
@@ -275,6 +363,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
     @objc private func setBreakDuration(_ sender: NSMenuItem) {
         Log.info("Break duration changed to \(sender.tag)s")
         UserDefaults.standard.set(sender.tag, forKey: SettingsKey.breakDurationSeconds)
+    }
+
+    @objc private func setIdleThreshold(_ sender: NSMenuItem) {
+        Log.info("Idle threshold changed to \(sender.tag)s (0 = auto)")
+        UserDefaults.standard.set(sender.tag, forKey: SettingsKey.idleThresholdSeconds)
+    }
+
+    @objc private func setLanguage(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        Log.info("Language changed to \(raw)")
+        UserDefaults.standard.set(raw, forKey: SettingsKey.appLanguage)
+        buildMenu()
+        updateStatusBarTitle()
     }
 
     @objc private func toggleBoolSetting(_ sender: NSMenuItem) {
@@ -316,7 +417,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
 
         let window = NSWindow(contentViewController: aboutVC)
         window.styleMask = [.titled, .closable, .resizable]
-        window.title = "About \(AppConstants.appName)"
+        window.title = L10n.aboutApp
         window.setContentSize(NSSize(width: 700, height: 520))
         window.isReleasedWhenClosed = false
         window.center()

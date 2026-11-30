@@ -4,6 +4,7 @@ import SwiftUI
 struct CompactBreakOverlayView: View {
     @ObservedObject var timerManager: TimerManager
     @AppStorage(SettingsKey.allowSkipBreak) private var allowSkipBreak: Bool = true
+    @AppStorage(SettingsKey.appLanguage) private var appLanguage: String = AppLanguage.zh.rawValue
     @State private var breathe = false
     @State private var appeared = false
     @State private var ringProgress: CGFloat = 0
@@ -59,12 +60,12 @@ struct CompactBreakOverlayView: View {
                 }
 
                 VStack(spacing: 8) {
-                    Text("Time to Rest")
+                    Text(L10n.breakTitle)
                         .font(.system(size: 24, weight: .medium, design: .rounded))
                         .foregroundStyle(.white)
                         .opacity(appeared ? 1 : 0)
 
-                    Text("Look away from the screen, stretch, and re-pose")
+                    Text(L10n.breakSubtitle)
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(.white.opacity(0.4))
                         .opacity(appeared ? 1 : 0)
@@ -73,7 +74,7 @@ struct CompactBreakOverlayView: View {
                 // Escape hint (non-clickable — mouse passes through to fullscreen app)
                 if allowSkipBreak {
                     HStack(spacing: 8) {
-                        Text("Skip")
+                        Text(L10n.skip)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(.white.opacity(0.5))
                         Text("Esc / ⌃Esc")

@@ -1,14 +1,14 @@
-import SwiftUI
+import AppKit
 
 @main
-struct ReposeApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-
-    var body: some Scene {
-        // No visible windows — the app lives entirely in the menu bar.
-        // Settings scene is required but unused (settings are in the menu).
-        Settings {
-            EmptyView()
+struct ReposeApp {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) {
+            app.run()
         }
     }
 }
