@@ -98,7 +98,7 @@ struct BreakOverlayView: View {
 
                     // Skip button
                     if allowSkipBreak {
-                        Button(action: { timerManager.skipBreak() }) {
+                        Button(action: { timerManager.skipBreak(reason: "skip button") }) {
                             HStack(spacing: 10) {
                                 Text(L10n.skip)
                                     .font(.system(size: 15, weight: .medium))

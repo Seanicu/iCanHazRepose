@@ -66,7 +66,10 @@ class OverlayManager {
     func showCompactBreakOverlay(timerManager: TimerManager) {
         dismissOverlay()
 
-        guard let screen = NSScreen.main else { return }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
+            Log.warn("showCompactBreakOverlay aborted: no available screen")
+            return
+        }
 
         let panelWidth: CGFloat = 360
         let panelHeight: CGFloat = 420
@@ -165,7 +168,7 @@ class OverlayManager {
 
         registerEscapeHotkey { [weak timerManager] in
             DispatchQueue.main.async {
-                timerManager?.skipBreak()
+                timerManager?.skipBreak(reason: "escape hotkey")
             }
         }
     }

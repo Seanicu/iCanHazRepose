@@ -39,9 +39,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
     func applicationDidFinishLaunching(_ notification: Notification) {
         timerManager = TimerManager()
 
-        Log.info("App started")
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
+        Log.info("App started (v\(version), logFile=\(Log.logFileURL.path))")
         let ud = UserDefaults.standard
-        Log.info("Config: work=\(timerManager.workDurationSeconds / 60)min, break=\(timerManager.breakDurationSeconds)s, pauseDuringMeetings=\(timerManager.pauseDuringMeetings), allowSkipBreak=\(ud.bool(forKey: SettingsKey.allowSkipBreak)), muteSounds=\(timerManager.muteSounds), pauseWhenIdle=\(timerManager.pauseWhenIdle), launchAtLogin=\(SMAppService.mainApp.status == .enabled)")
+        let rawIdleThreshold = ud.integer(forKey: SettingsKey.idleThresholdSeconds)
+        Log.info("Config: work=\(timerManager.workDurationSeconds / 60)min, break=\(timerManager.breakDurationSeconds)s, idleThreshold=\(timerManager.idleThresholdSeconds)s (raw=\(rawIdleThreshold)), pauseDuringMeetings=\(timerManager.pauseDuringMeetings), allowSkipBreak=\(ud.bool(forKey: SettingsKey.allowSkipBreak)), muteSounds=\(timerManager.muteSounds), pauseWhenIdle=\(timerManager.pauseWhenIdle), addIdleTimeInsteadOfReset=\(timerManager.addIdleTimeInsteadOfReset), hideMenuBarTimer=\(ud.bool(forKey: SettingsKey.hideMenuBarTimer)), launchAtLogin=\(SMAppService.mainApp.status == .enabled)")
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "timer", accessibilityDescription: AppConstants.appName)
@@ -148,6 +150,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         muteSoundsMenuItem.target = self
         muteSoundsMenuItem.representedObject = SettingsKey.muteSounds
         advancedMenu.addItem(muteSoundsMenuItem)
+
+        advancedMenu.addItem(.separator())
+
+        let openLogItem = NSMenuItem(title: L10n.openLogFile, action: #selector(openLogFile), keyEquivalent: "")
+        openLogItem.target = self
+        advancedMenu.addItem(openLogItem)
 
         advancedItem.submenu = advancedMenu
         menu.addItem(advancedItem)
@@ -490,6 +498,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         NSApp.setActivationPolicy(.accessory)
     }
 
+    @objc private func openLogFile() {
+        Log.ensureLogFileExists()
+        Log.flush()
+        if !NSWorkspace.shared.open(Log.logFileURL) {
+            NSWorkspace.shared.activateFileViewerSelecting([Log.logFileURL])
+        }
+    }
+
     @objc private func quitApp() {
         Log.info("App quitting")
         NSApplication.shared.terminate(nil)
@@ -497,6 +513,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
 
     func applicationWillTerminate(_ notification: Notification) {
         Log.info("App terminated")
+        Log.flush()
     }
 
     // MARK: - Helpers

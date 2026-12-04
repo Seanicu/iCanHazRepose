@@ -4,13 +4,13 @@ import AppKit
 import CoreGraphics
 import IOKit.pwr_mgt
 
-enum TimerState {
+enum TimerState: String {
     case working
     case onBreak
     case paused
 }
 
-enum PauseReason {
+enum PauseReason: String {
     case manual
     case meeting
     case idle
@@ -44,8 +44,19 @@ class TimerManager: ObservableObject {
     private var graceAnimTask: Task<Void, Never>?
     private var wasInMeeting: Bool = false
     private var wasIdle: Bool = false
+    private var wasIdleSuppressedByAssertion: Bool = false
     private var idleStartTime: Date?
     private var sleepStartTime: Date?
+    private var lastTickDate: Date?
+    private var justWokeUp: Bool = false
+
+    private var stateDescription: String {
+        switch state {
+        case .working: return "working"
+        case .onBreak: return "onBreak"
+        case .paused:  return "paused(\(pauseReason.rawValue))"
+        }
+    }
 
     let meetingDetector = MeetingDetector()
     let overlayManager = OverlayManager()
@@ -174,9 +185,11 @@ class TimerManager: ObservableObject {
 
     private func handleSleep() {
         sleepStartTime = Date()
+        Log.info("System going to sleep (state=\(stateDescription), remaining=\(remainingSeconds)s)")
     }
 
     private func handleWake() {
+        justWokeUp = true
         let sleptSeconds: Int
         if let sleepStart = sleepStartTime {
             sleptSeconds = max(0, Int(Date().timeIntervalSince(sleepStart)))
@@ -187,21 +200,22 @@ class TimerManager: ObservableObject {
 
         switch state {
         case .working:
+            let previous = remainingSeconds
             if addIdleTimeInsteadOfReset {
                 let updated = min(workDurationSeconds, remainingSeconds + sleptSeconds)
-                Log.info("Timer recovered after system wake (+\(sleptSeconds)s -> \(updated)s)")
+                Log.info("Timer recovered after system wake (slept=\(sleptSeconds)s, remaining \(previous)s -> \(updated)s)")
                 remainingSeconds = updated
             } else {
-                Log.info("Timer restarted after system wake")
+                Log.info("Timer restarted after system wake (slept=\(sleptSeconds)s, remaining \(previous)s -> \(workDurationSeconds)s)")
                 remainingSeconds = workDurationSeconds
             }
         case .onBreak:
-            Log.info("Break dismissed after system wake, timer restarted")
+            Log.info("Break dismissed after system wake (slept=\(sleptSeconds)s), timer restarted -> \(workDurationSeconds)s")
             overlayManager.dismissOverlay()
             remainingSeconds = workDurationSeconds
             state = .working
         case .paused:
-            break
+            Log.info("System woke while paused (state=\(stateDescription), slept=\(sleptSeconds)s, secondsBeforePause=\(secondsBeforePause)s)")
         }
     }
 
@@ -231,10 +245,11 @@ class TimerManager: ObservableObject {
         pauseReason = .manual
     }
 
-    func skipBreak() {
-        Log.info("Break overlay closed: user cancelled")
+    func skipBreak(reason: String = "user") {
+        Log.info("Break overlay closed: skipped (\(reason), remainingBreak=\(remainingSeconds)s) -> reset work timer to \(workDurationSeconds)s")
         graceAnimTask?.cancel()
         graceAnimTask = nil
+        isInGracePeriod = false
         idleStartTime = nil
         wasIdle = false
         overlayManager.dismissOverlay()
@@ -300,10 +315,27 @@ class TimerManager: ObservableObject {
     private func tick() {
         tickCount += 1
 
+        let now = Date()
+        if let prev = lastTickDate {
+            let delta = now.timeIntervalSince(prev)
+            if delta > 5 && !justWokeUp {
+                Log.warn("Timer tick gap detected: \(Int(delta))s (state=\(stateDescription), remaining=\(remainingSeconds)s)")
+            }
+        }
+        lastTickDate = now
+        justWokeUp = false
+
         // Check for meetings and idle every 5 seconds
         if tickCount % 5 == 0 {
             if pauseDuringMeetings { checkMeetingStatus() }
             if pauseWhenIdle { checkIdleStatus() }
+        }
+
+        // Periodic heartbeat every 5 minutes (300 ticks) for diagnostics
+        if tickCount % 300 == 0 {
+            let idleTime = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+            let hasAssertion = hasActiveDisplaySleepAssertion()
+            Log.info("Heartbeat: state=\(stateDescription), remaining=\(formatTime(remainingSeconds)) (\(remainingSeconds)s), inMeeting=\(isInMeeting) (\(meetingDetector.meetingSource ?? "none")), idle=\(Int(idleTime))s/\(idleThresholdSeconds)s, displaySleepAssertion=\(hasAssertion)")
         }
 
         switch state {
@@ -368,7 +400,7 @@ class TimerManager: ObservableObject {
         if !ignoreMeeting && pauseDuringMeetings {
             meetingDetector.check()
             if meetingDetector.isInMeeting {
-                Log.info("Break overlay suppressed: meeting in progress")
+                Log.info("Break overlay suppressed: meeting in progress (\(meetingDetector.meetingSource ?? "unknown")) -> state=paused(breakPending)")
                 secondsBeforePause = 0
                 state = .paused
                 pauseReason = .breakPending
@@ -383,19 +415,22 @@ class TimerManager: ObservableObject {
         graceProgress = 0
         startGraceAnimation()
 
-        if isFrontmostAppFullscreen() {
+        let isFullscreen = isFrontmostAppFullscreen()
+        let screenCount = NSScreen.screens.count
+        let hasMainScreen = NSScreen.main != nil
+        if isFullscreen {
             overlayManager.showCompactBreakOverlay(timerManager: self)
-            Log.info("Break overlay triggered: compact overlay (fullscreen app detected)")
+            Log.info("Break overlay triggered: compact overlay (fullscreen detected, duration=\(breakDurationSeconds)s, screens=\(screenCount), hasMain=\(hasMainScreen), manual=\(ignoreMeeting))")
         } else {
             overlayManager.showBreakOverlay(timerManager: self)
-            Log.info("Break overlay triggered: full overlay (work timer expired)")
+            Log.info("Break overlay triggered: full overlay (duration=\(breakDurationSeconds)s, screens=\(screenCount), hasMain=\(hasMainScreen), manual=\(ignoreMeeting))")
         }
 
         if !muteSounds { NSSound(named: "Glass")?.play() }
     }
 
     private func endBreak() {
-        Log.info("Break overlay closed: timeout completed")
+        Log.info("Break overlay closed: timeout completed -> restarting work timer (\(workDurationSeconds)s)")
         graceAnimTask?.cancel()
         graceAnimTask = nil
         if !muteSounds { NSSound(named: "Blow")?.play() }
@@ -433,24 +468,25 @@ class TimerManager: ObservableObject {
 
         if meetingDetector.isInMeeting {
             if !wasInMeeting {
-                Log.info("Meeting mode entered (\(meetingDetector.meetingSource ?? "unknown"))")
+                Log.info("Meeting mode entered (\(meetingDetector.meetingSource ?? "unknown"), state=\(stateDescription), remaining=\(remainingSeconds)s)")
                 wasInMeeting = true
             }
             // Timer keeps running during meetings when working — no pause
             if state == .onBreak {
                 // If a meeting starts during a break, skip the break
-                skipBreak()
+                skipBreak(reason: "meeting started")
                 secondsBeforePause = remainingSeconds
                 state = .paused
                 pauseReason = .meeting
             }
         } else {
             if wasInMeeting {
-                Log.info("Meeting mode left")
+                Log.info("Meeting mode left (state=\(stateDescription), remaining=\(remainingSeconds)s)")
                 wasInMeeting = false
             }
             if state == .paused && pauseReason == .breakPending {
                 // Meeting ended with break pending — short countdown then break
+                Log.info("Pending break scheduled in \(postMeetingBreakDelay)s after meeting ended")
                 remainingSeconds = postMeetingBreakDelay
                 state = .working
             } else if state == .paused && pauseReason == .meeting {
@@ -474,23 +510,34 @@ class TimerManager: ObservableObject {
     private func checkIdleStatus() {
         // kCGAnyInputEventType (~0) checks all input event types
         let idleTime = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        let displayAssertion = hasActiveDisplaySleepAssertion()
 
-        if idleTime >= idleThreshold && !hasActiveDisplaySleepAssertion() {
+        if idleTime >= idleThreshold && !displayAssertion {
+            wasIdleSuppressedByAssertion = false
             if state == .working {
-                if !wasIdle {
-                    Log.info("Idle mode entered (idle for \(Int(idleTime))s)")
-                    wasIdle = true
-                }
                 let idleSec = Int(idleTime)
                 // Restore ticks consumed during the idleThreshold window before idle was detected
                 secondsBeforePause = min(workDurationSeconds, remainingSeconds + idleSec)
                 idleStartTime = Date().addingTimeInterval(-idleTime)
+                if !wasIdle {
+                    Log.info("Idle mode entered (idle=\(idleSec)s, threshold=\(idleThresholdSeconds)s, remaining=\(remainingSeconds)s, secondsBeforePause=\(secondsBeforePause)s)")
+                    wasIdle = true
+                }
                 state = .paused
                 pauseReason = .idle
             }
         } else {
+            if idleTime >= idleThreshold && displayAssertion && state == .working {
+                if !wasIdleSuppressedByAssertion {
+                    Log.debug("Idle suppressed by active display sleep assertion (idle=\(Int(idleTime))s, remaining=\(remainingSeconds)s)")
+                    wasIdleSuppressedByAssertion = true
+                }
+            } else {
+                wasIdleSuppressedByAssertion = false
+            }
+
             if wasIdle {
-                Log.info("Idle mode left")
+                Log.info("Idle mode left (idle=\(Int(idleTime))s)")
                 wasIdle = false
             }
             if state == .paused && pauseReason == .idle {
@@ -502,13 +549,14 @@ class TimerManager: ObservableObject {
     private func resumeFromIdle() {
         guard state == .paused && pauseReason == .idle else { return }
 
+        let totalIdleSeconds = idleStartTime.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
         let restoredSeconds: Int
-        if addIdleTimeInsteadOfReset, let start = idleStartTime {
-            let totalIdleSeconds = max(0, Int(Date().timeIntervalSince(start)))
+        if addIdleTimeInsteadOfReset, idleStartTime != nil {
             restoredSeconds = min(workDurationSeconds, secondsBeforePause + totalIdleSeconds)
-            Log.info("Resuming from idle: base=\(secondsBeforePause)s + idle=\(totalIdleSeconds)s -> \(restoredSeconds)s")
+            Log.info("Resuming from idle (add mode): base=\(secondsBeforePause)s + idle=\(totalIdleSeconds)s -> \(restoredSeconds)s")
         } else {
             restoredSeconds = workDurationSeconds
+            Log.info("Resuming from idle (reset mode): idle=\(totalIdleSeconds)s, remaining \(secondsBeforePause)s -> \(restoredSeconds)s")
         }
         idleStartTime = nil
 
@@ -516,6 +564,7 @@ class TimerManager: ObservableObject {
         if pauseDuringMeetings {
             meetingDetector.check()
             if meetingDetector.isInMeeting {
+                Log.info("Idle resume deferred: meeting in progress (\(meetingDetector.meetingSource ?? "unknown")) -> state=paused(meeting)")
                 secondsBeforePause = restoredSeconds
                 pauseReason = .meeting
                 return

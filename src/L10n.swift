@@ -112,6 +112,7 @@ enum L10n {
     static var addIdleTimeInsteadOfReset: String { isZh ? "闲置叠加恢复（不直接重置）" : "Add Idle Time Instead of Reset" }
     static var allowSkipBreak: String { isZh ? "允许跳过休息" : "Allow Skip Break" }
     static var muteSounds: String { isZh ? "静音提示音" : "Mute Sounds" }
+    static var openLogFile: String { isZh ? "打开日志文件..." : "Open Log File..." }
     static var hideMenuBarTimer: String { isZh ? "隐藏菜单栏倒计时" : "Hide Timer in Menu Bar" }
     static var launchAtLogin: String { isZh ? "开机自启动" : "Launch at Login" }
     static var languageMenu: String { isZh ? "语言 (Language)" : "Language (语言)" }
