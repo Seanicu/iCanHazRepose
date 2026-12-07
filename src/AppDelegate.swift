@@ -12,10 +12,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
 
     // Menu items that need updating
     private var statusMenuItem: NSMenuItem!
+    private var timelineMenuItem: NSMenuItem!
+    private var timelineHostingView: NSHostingView<TimelineMenuView>!
     private var pauseResumeMenuItem: NSMenuItem!
     private var takeBreakNowMenuItem: NSMenuItem!
     private var workIntervalMenu: NSMenu!
     private var breakDurationMenu: NSMenu!
+    private var timelineStartMenu: NSMenu!
+    private var timelineEndMenu: NSMenu!
     private var idleThresholdMenu: NSMenu!
     private var languageMenu: NSMenu!
     private var pauseDuringMeetingsMenuItem: NSMenuItem!
@@ -35,6 +39,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
     #endif
     // 0 means Auto (1 min + break duration)
     private let idleThresholdOptions = [0, 30, 60, 120, 180, 300, 600]
+    private let timelineStartHours = Array(0...23)
+    private let timelineEndHours = Array(1...24)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         timerManager = TimerManager()
@@ -65,6 +71,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         statusMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         statusMenuItem.isEnabled = false
         menu.addItem(statusMenuItem)
+
+        // Today's timeline progress bar
+        timelineHostingView = NSHostingView(rootView: makeTimelineView())
+        let timelineHeight = max(68, timelineHostingView.fittingSize.height)
+        timelineHostingView.frame = NSRect(x: 0, y: 0, width: 280, height: timelineHeight)
+        timelineMenuItem = NSMenuItem()
+        timelineMenuItem.view = timelineHostingView
+        menu.addItem(timelineMenuItem)
 
         menu.addItem(.separator())
 
@@ -106,6 +120,40 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         }
         breakItem.submenu = breakDurationMenu
         menu.addItem(breakItem)
+
+        // Timeline Range submenu
+        let timelineRangeItem = NSMenuItem(title: L10n.timelineRange, action: nil, keyEquivalent: "")
+        let timelineRangeMenu = NSMenu()
+
+        let startItem = NSMenuItem(title: L10n.timelineStartTime, action: nil, keyEquivalent: "")
+        timelineStartMenu = NSMenu()
+        let autoStartItem = NSMenuItem(title: L10n.timelineStartAuto, action: #selector(setTimelineStartHour(_:)), keyEquivalent: "")
+        autoStartItem.target = self
+        autoStartItem.tag = -1
+        timelineStartMenu.addItem(autoStartItem)
+        timelineStartMenu.addItem(.separator())
+        for hour in timelineStartHours {
+            let item = NSMenuItem(title: L10n.formatHour(hour), action: #selector(setTimelineStartHour(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = hour
+            timelineStartMenu.addItem(item)
+        }
+        startItem.submenu = timelineStartMenu
+        timelineRangeMenu.addItem(startItem)
+
+        let endItem = NSMenuItem(title: L10n.timelineEndTime, action: nil, keyEquivalent: "")
+        timelineEndMenu = NSMenu()
+        for hour in timelineEndHours {
+            let item = NSMenuItem(title: L10n.formatHour(hour), action: #selector(setTimelineEndHour(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = hour
+            timelineEndMenu.addItem(item)
+        }
+        endItem.submenu = timelineEndMenu
+        timelineRangeMenu.addItem(endItem)
+
+        timelineRangeItem.submenu = timelineRangeMenu
+        menu.addItem(timelineRangeItem)
 
         // Advanced Settings submenu
         let advancedItem = NSMenuItem(title: L10n.advancedSettings, action: nil, keyEquivalent: "")
@@ -230,6 +278,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
 
     private func updateMenuItems() {
         updateStatusText()
+        updateTimelineView()
 
         // Pause / Resume
         switch timerManager.state {
@@ -258,6 +307,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
         let currentBreak = UserDefaults.standard.integer(forKey: SettingsKey.breakDurationSeconds)
         for item in breakDurationMenu.items {
             item.state = item.tag == currentBreak ? .on : .off
+        }
+
+        // Timeline range checkmarks
+        let currentStartHour = UserDefaults.standard.integer(forKey: SettingsKey.timelineStartHour)
+        for item in timelineStartMenu.items where !item.isSeparatorItem {
+            item.state = item.tag == currentStartHour ? .on : .off
+        }
+        let currentEndHour = UserDefaults.standard.integer(forKey: SettingsKey.timelineEndHour)
+        for item in timelineEndMenu.items where !item.isSeparatorItem {
+            item.state = item.tag == currentEndHour ? .on : .off
         }
 
         // Idle threshold checkmarks
@@ -292,6 +351,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
                 self.updateStatusBarTitle()
                 if self.menuIsOpen {
                     self.updateStatusText()
+                    self.updateTimelineView()
                 }
             }
         }
@@ -371,6 +431,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
     @objc private func setBreakDuration(_ sender: NSMenuItem) {
         Log.info("Break duration changed to \(sender.tag)s")
         UserDefaults.standard.set(sender.tag, forKey: SettingsKey.breakDurationSeconds)
+    }
+
+    @objc private func setTimelineStartHour(_ sender: NSMenuItem) {
+        Log.info("Timeline start hour changed to \(sender.tag) (-1 = auto)")
+        UserDefaults.standard.set(sender.tag, forKey: SettingsKey.timelineStartHour)
+        updateTimelineView()
+    }
+
+    @objc private func setTimelineEndHour(_ sender: NSMenuItem) {
+        Log.info("Timeline end hour changed to \(sender.tag)")
+        UserDefaults.standard.set(sender.tag, forKey: SettingsKey.timelineEndHour)
+        updateTimelineView()
     }
 
     @objc private func setIdleThreshold(_ sender: NSMenuItem) {
@@ -512,11 +584,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDele
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        timerManager?.activityTracker.save()
         Log.info("App terminated")
         Log.flush()
     }
 
     // MARK: - Helpers
+
+    private func makeTimelineView() -> TimelineMenuView {
+        let now = Date()
+        let startHour = UserDefaults.standard.integer(forKey: SettingsKey.timelineStartHour)
+        let endHour = UserDefaults.standard.integer(forKey: SettingsKey.timelineEndHour)
+        let range = timerManager.activityTracker.timeRange(startHour: startHour, endHour: endHour, now: now)
+        let totals = timerManager.activityTracker.totals(within: range.start...range.end)
+        return TimelineMenuView(
+            data: timerManager.activityTracker.data,
+            startDate: range.start,
+            endDate: range.end,
+            isAutoStart: range.isAutoStart,
+            activeSeconds: totals.activeSeconds,
+            idleSeconds: totals.idleSeconds,
+            breakCount: totals.breakCount,
+            now: now
+        )
+    }
+
+    private func updateTimelineView() {
+        guard timelineHostingView != nil else { return }
+        timelineHostingView.rootView = makeTimelineView()
+    }
 
     private func formatBreakDuration(_ seconds: Int) -> String {
         if seconds < 60 {

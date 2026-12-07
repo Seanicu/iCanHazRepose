@@ -56,9 +56,9 @@ struct BreakOverlayView: View {
                             .stroke(
                                 AngularGradient(
                                     colors: [
-                                        Color(red: 0.4, green: 0.5, blue: 1.0).opacity(0.8),
-                                        Color(red: 0.6, green: 0.4, blue: 1.0).opacity(0.6),
-                                        Color(red: 0.4, green: 0.5, blue: 1.0).opacity(0.3),
+                                        Color(red: 0.38, green: 0.76, blue: 1.0).opacity(0.85),
+                                        Color(red: 0.46, green: 0.50, blue: 1.0).opacity(0.65),
+                                        Color(red: 0.38, green: 0.76, blue: 1.0).opacity(0.28),
                                     ],
                                     center: .center
                                 ),
@@ -73,13 +73,15 @@ struct BreakOverlayView: View {
                             .frame(width: 130, height: 130)
                             .scaleEffect(breathe ? 1.05 : 0.97)
 
-                        // Timer inside the ring
-                        Text(formatTime(timerManager.remainingSeconds))
-                            .font(.system(size: 38, weight: .light, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .contentTransition(.numericText())
-                            .opacity(reduceMotion ? 1 : timerManager.graceProgress)
-                            .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
+                        // Animated water cup inside the ring
+                        WaterCupView(
+                            progress: ringProgress,
+                            cupWidth: 60,
+                            cupHeight: 72,
+                            reduceMotion: reduceMotion
+                        )
+                        .opacity(appeared ? 1 : 0)
+                        .scaleEffect(appeared ? 1 : 0.92)
                     }
 
                     VStack(spacing: 10) {
@@ -96,21 +98,33 @@ struct BreakOverlayView: View {
                             .offset(y: appeared ? 0 : 8)
                     }
 
-                    // Skip button
+                    // Skip button with countdown
                     if allowSkipBreak {
                         Button(action: { timerManager.skipBreak(reason: "skip button") }) {
                             HStack(spacing: 10) {
                                 Text(L10n.skip)
                                     .font(.system(size: 15, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.5))
-                                Text("Esc / ⌃Esc")
+                                    .foregroundStyle(.white.opacity(0.65))
+
+                                Rectangle()
+                                    .fill(.white.opacity(0.16))
+                                    .frame(width: 1, height: 12)
+
+                                Text(formatTime(timerManager.remainingSeconds))
+                                    .font(.system(size: 15, weight: .regular, design: .monospaced))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .contentTransition(.numericText())
+                                    .opacity(reduceMotion ? 1 : timerManager.graceProgress)
+                                    .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
+
+                                Text("Esc")
                                     .font(.system(size: 11, weight: .medium, design: .rounded))
-                                    .foregroundStyle(.white.opacity(0.25))
+                                    .foregroundStyle(.white.opacity(0.28))
                             }
-                            .padding(.horizontal, 28)
+                            .padding(.horizontal, 26)
                             .padding(.vertical, 10)
                             .background(.white.opacity(0.08), in: Capsule())
-                            .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 0.5))
+                            .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
                         .opacity(appeared ? 1 : 0)
@@ -121,6 +135,18 @@ struct BreakOverlayView: View {
                                 NSCursor.pop()
                             }
                         }
+                    } else {
+                        Text(formatTime(timerManager.remainingSeconds))
+                            .font(.system(size: 15, weight: .regular, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .contentTransition(.numericText())
+                            .opacity(reduceMotion ? 1 : timerManager.graceProgress)
+                            .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 9)
+                            .background(.white.opacity(0.06), in: Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 0.5))
+                            .opacity(appeared ? 1 : 0)
                     }
 
                     Spacer()

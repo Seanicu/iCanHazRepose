@@ -29,6 +29,8 @@ enum SettingsKey {
     static let appLanguage = "appLanguage"
     static let skippedUpdate = "skippedUpdate"
     static let hideMenuBarTimer = "hideMenuBarTimer"
+    static let timelineStartHour = "timelineStartHour"
+    static let timelineEndHour = "timelineEndHour"
 }
 
 @MainActor
@@ -60,6 +62,7 @@ class TimerManager: ObservableObject {
 
     let meetingDetector = MeetingDetector()
     let overlayManager = OverlayManager()
+    let activityTracker = DailyActivityTracker()
     private let postMeetingBreakDelay = 5
     let breakGracePeriod: TimeInterval = 3.0
     let warningThresholdSeconds = 30
@@ -155,10 +158,13 @@ class TimerManager: ObservableObject {
             SettingsKey.addIdleTimeInsteadOfReset: false,
             SettingsKey.appLanguage: AppLanguage.zh.rawValue,
             SettingsKey.hideMenuBarTimer: false,
+            SettingsKey.timelineStartHour: -1,
+            SettingsKey.timelineEndHour: 24,
         ])
         // Start timer and ticker (ticker runs for app lifetime)
         remainingSeconds = workDurationSeconds
         state = .working
+        activityTracker.recordSample(kind: .active)
         startTicking()
 
         // Track system sleep/wake — sleep time isn't work time
@@ -191,8 +197,10 @@ class TimerManager: ObservableObject {
     private func handleWake() {
         justWokeUp = true
         let sleptSeconds: Int
+        let now = Date()
         if let sleepStart = sleepStartTime {
-            sleptSeconds = max(0, Int(Date().timeIntervalSince(sleepStart)))
+            sleptSeconds = max(0, Int(now.timeIntervalSince(sleepStart)))
+            activityTracker.recordIdleInterval(from: sleepStart, to: now)
             sleepStartTime = nil
         } else {
             sleptSeconds = workDurationSeconds
@@ -247,6 +255,7 @@ class TimerManager: ObservableObject {
 
     func skipBreak(reason: String = "user") {
         Log.info("Break overlay closed: skipped (\(reason), remainingBreak=\(remainingSeconds)s) -> reset work timer to \(workDurationSeconds)s")
+        activityTracker.markLastBreakSkipped()
         graceAnimTask?.cancel()
         graceAnimTask = nil
         isInGracePeriod = false
@@ -331,6 +340,10 @@ class TimerManager: ObservableObject {
             if pauseWhenIdle { checkIdleStatus() }
         }
 
+        // Record daily timeline activity sample
+        let currentActivityKind: ActivityKind = ((state == .paused && pauseReason == .idle) || state == .onBreak) ? .idle : .active
+        activityTracker.recordSample(kind: currentActivityKind, at: now)
+
         // Periodic heartbeat every 5 minutes (300 ticks) for diagnostics
         if tickCount % 300 == 0 {
             let idleTime = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
@@ -411,6 +424,7 @@ class TimerManager: ObservableObject {
         remainingSeconds = breakDurationSeconds
         state = .onBreak
         breakStartTime = Date()
+        activityTracker.recordBreakTriggered(at: breakStartTime)
         isInGracePeriod = true
         graceProgress = 0
         startGraceAnimation()
@@ -518,7 +532,9 @@ class TimerManager: ObservableObject {
                 let idleSec = Int(idleTime)
                 // Restore ticks consumed during the idleThreshold window before idle was detected
                 secondsBeforePause = min(workDurationSeconds, remainingSeconds + idleSec)
-                idleStartTime = Date().addingTimeInterval(-idleTime)
+                let detectedIdleStart = Date().addingTimeInterval(-idleTime)
+                idleStartTime = detectedIdleStart
+                activityTracker.backdateIdleStart(to: detectedIdleStart)
                 if !wasIdle {
                     Log.info("Idle mode entered (idle=\(idleSec)s, threshold=\(idleThresholdSeconds)s, remaining=\(remainingSeconds)s, secondsBeforePause=\(secondsBeforePause)s)")
                     wasIdle = true

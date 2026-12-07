@@ -91,6 +91,18 @@ enum L10n {
 
     static var workInterval: String { isZh ? "工作时长" : "Work Interval" }
     static var breakDuration: String { isZh ? "休息时长" : "Break Duration" }
+    static var timelineRange: String { isZh ? "时间轴时段" : "Timeline Range" }
+    static var timelineStartTime: String { isZh ? "开始时间" : "Start Time" }
+    static var timelineEndTime: String { isZh ? "结束时间" : "End Time" }
+    static var timelineStartAuto: String { isZh ? "自动（今日首次使用）" : "Auto (First Active Today)" }
+    static var timelineTitle: String { isZh ? "今日时间轴" : "Today's Timeline" }
+    static var timelineAutoBadge: String { isZh ? "自动" : "Auto" }
+    static func timelineBreakCount(_ count: Int) -> String {
+        isZh ? "\(count)次" : "\(count)"
+    }
+    static func formatHour(_ hour: Int) -> String {
+        String(format: "%02d:00", hour)
+    }
     static var advancedSettings: String { isZh ? "高级设置" : "Advanced Settings" }
     static var idleThreshold: String { isZh ? "闲置判定阈值" : "Idle Threshold" }
     static var idleThresholdAuto: String { isZh ? "自动 (1 分钟 + 休息时长)" : "Auto (1 min + Break)" }
@@ -122,9 +134,9 @@ enum L10n {
 
     // MARK: - Break Overlay
 
-    static var breakTitle: String { isZh ? "休息一下眼睛" : "Time to Rest" }
+    static var breakTitle: String { isZh ? "放松休息，喝口水" : "Time to Rest & Hydrate" }
     static var breakSubtitle: String {
-        isZh ? "移开视线，远眺放松，舒展一下身体" : "Look away from the screen, stretch, and re-pose"
+        isZh ? "移开视线远眺，喝口温水，舒展一下身体" : "Look away from the screen, take a sip of water, and stretch"
     }
     static var skip: String { isZh ? "跳过" : "Skip" }
 

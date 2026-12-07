@@ -33,9 +33,9 @@ struct CompactBreakOverlayView: View {
                         .stroke(
                             AngularGradient(
                                 colors: [
-                                    Color(red: 0.4, green: 0.5, blue: 1.0).opacity(0.8),
-                                    Color(red: 0.6, green: 0.4, blue: 1.0).opacity(0.6),
-                                    Color(red: 0.4, green: 0.5, blue: 1.0).opacity(0.3),
+                                    Color(red: 0.38, green: 0.76, blue: 1.0).opacity(0.85),
+                                    Color(red: 0.46, green: 0.50, blue: 1.0).opacity(0.65),
+                                    Color(red: 0.38, green: 0.76, blue: 1.0).opacity(0.28),
                                 ],
                                 center: .center
                             ),
@@ -50,13 +50,15 @@ struct CompactBreakOverlayView: View {
                         .frame(width: 100, height: 100)
                         .scaleEffect(breathe ? 1.04 : 0.97)
 
-                    // Timer inside the ring
-                    Text(formatTime(timerManager.remainingSeconds))
-                        .font(.system(size: 30, weight: .light, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .contentTransition(.numericText())
-                        .opacity(reduceMotion ? 1 : timerManager.graceProgress)
-                        .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
+                    // Animated water cup inside the ring
+                    WaterCupView(
+                        progress: ringProgress,
+                        cupWidth: 46,
+                        cupHeight: 56,
+                        reduceMotion: reduceMotion
+                    )
+                    .opacity(appeared ? 1 : 0)
+                    .scaleEffect(appeared ? 1 : 0.92)
                 }
 
                 VStack(spacing: 8) {
@@ -71,21 +73,45 @@ struct CompactBreakOverlayView: View {
                         .opacity(appeared ? 1 : 0)
                 }
 
-                // Escape hint (non-clickable — mouse passes through to fullscreen app)
+                // Escape hint with countdown (non-clickable — mouse passes through to fullscreen app)
                 if allowSkipBreak {
                     HStack(spacing: 8) {
                         Text(L10n.skip)
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.5))
-                        Text("Esc / ⌃Esc")
+                            .foregroundStyle(.white.opacity(0.65))
+
+                        Rectangle()
+                            .fill(.white.opacity(0.16))
+                            .frame(width: 1, height: 11)
+
+                        Text(formatTime(timerManager.remainingSeconds))
+                            .font(.system(size: 13, weight: .regular, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .contentTransition(.numericText())
+                            .opacity(reduceMotion ? 1 : timerManager.graceProgress)
+                            .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
+
+                        Text("Esc")
                             .font(.system(size: 10, weight: .medium, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.25))
+                            .foregroundStyle(.white.opacity(0.28))
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, 22)
                     .padding(.vertical, 8)
                     .background(.white.opacity(0.08), in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 0.5))
+                    .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 0.5))
                     .opacity(appeared ? 1 : 0)
+                } else {
+                    Text(formatTime(timerManager.remainingSeconds))
+                        .font(.system(size: 13, weight: .regular, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .contentTransition(.numericText())
+                        .opacity(reduceMotion ? 1 : timerManager.graceProgress)
+                        .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 7)
+                        .background(.white.opacity(0.06), in: Capsule())
+                        .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 0.5))
+                        .opacity(appeared ? 1 : 0)
                 }
             }
             .padding(40)
