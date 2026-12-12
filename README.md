@@ -1,82 +1,53 @@
-<div align="center">
-  <img src="assets/icon.png" width="128" height="128" alt="iCanHazRepose icon"/>
-  <h1>iCanHazRepose</h1>
-  <p><strong>Take breaks from your screen. Without interrupting your meetings.</strong></p>
-  <a href="https://github.com/deseven/iCanHazRepose/releases/latest/download/iCHR.dmg">
-    <img src="assets/download-button.svg" alt="Download for Mac">
-  </a>
-  <p><sub>Free and open source. Requires macOS 13+.</sub></p>
-</div>
+<img src="assets/icon.png" width="112" alt="息目 XiMu">
 
-<br/>
+# 息目 XiMu
 
-<div align="center">
-  <img src="assets/break-overlay.png" alt="iCanHazRepose break screen" width="480"/>
-</div>
+适用于 macOS 13 及以上的菜单栏休息提醒工具。由 [Seanicu 维护](https://github.com/Seanicu/XiMu)，基于 [deseven/iCanHazRepose](https://github.com/deseven/iCanHazRepose) 和 [fikrikarim/repose](https://github.com/fikrikarim/repose)。
 
-<br/>
+## 使用
 
-<div align="center">
-  <a href="https://github.com/fikrikarim/repose">originally created by Fikri Karim</a>
-</div>
+默认每工作 20 分钟提醒休息 30 秒。点击菜单栏图标可暂停、重新计时或立即休息。点击「设置」在面板下方展开全部配置，再点一次收起。工作时长、休息时长、闲置阈值、时间轴起止时间和语言均在二级菜单中直接点选。其余设置点击菜单文字切换，勾号表示启用。最后 30 秒菜单栏亮起橙色提示。
 
-<br/>
+- 每轮第一次点「稍后提醒」延后 1 分钟。再次弹出后，每次推迟 3 分钟，次数不限。倒计时期间也可以在菜单栏连续点「再推迟 3 分钟」，在剩余时间上累加。
+- 「跳过」和 Esc 结束本轮。设置可关闭跳过，仍可推迟。完成、跳过、自然休息或手动重新计时后，下一轮从 1 分钟开始推迟。
+- 前台窗口全屏时使用可点击的小窗，其他情况使用多屏遮罩。提示在远眺、眨眼、喝水、放松肩膀和走动之间轮换。连续使用超过一小时时优先提醒走动。
+- 设置中的「会议期间延后提醒」只针对腾讯会议和 Zoom 桌面端。会议期间继续累计时间，到期后等会议结束约 30 秒再提醒。会议中断弹窗时也会在会后补提醒。
+- macOS 14.2 及以上检查这两个应用及其内嵌进程的音频输入或输出，不读取音频内容。其他应用的麦克风使用不会单独触发会议。应用内音频测试等情况可能误判，完全不连接音频的会议可能漏判。旧系统只检查前台应用，切到其他窗口后无法识别后台会议。
 
-iCanHazRepose lives in your menu bar, counts down your work interval, and dims your screen when it's time to rest your eyes. When the break ends, the cycle starts again.
+## 每日统计
 
-The difference from every other break reminder: **iCanHazRepose detects when you're in a meeting and stays out of your way.** No calendar integration, no app-specific setup. If your camera or mic is active, it knows you're on a call and waits.
+时间轴按选定范围估算当前和最长连续使用时间。键鼠活动、显示器防休眠状态和系统睡眠用于判断活跃与闲置，无法测量实际视线。手动暂停不计入活跃或休息。仅前台应用或其内嵌进程阻止显示器休眠时暂缓闲置判定，面板会提示保持亮屏。默认闲置阈值为 60 秒加休息时长，可调整。系统睡眠达到一次休息时长也计为自然休息。
 
-The break reminder also respects full screen apps. If you're watching a movie or playing a game a small panel appears in the middle of the screen that doesn't block any input and can be dismissed by pressing Escape.
+| 结果 | 含义 |
+| --- | --- |
+| 完成 | 弹窗正常倒计时结束 |
+| 跳过 | 点击跳过或按 Esc |
+| 推迟 | 每次稍后提醒或追加延时 |
+| 自然休息 | 达到闲置阈值或睡眠足够久 |
+| 系统中断 | 弹窗被会议、系统睡眠、退出、重启计时等打断 |
 
-## How it works
+面板展示完成、跳过、推迟和自然休息，系统中断只保留在本地记录中。跳过和推迟均保留连续使用时长。旧版仅保存是否跳过，迁移时将未标跳过的旧记录按完成处理。
 
-1. Set your work interval (5–60 min) and break duration (20 sec–5 min)
-2. A countdown appears in your menu bar
-3. When time's up, you will receive a gentle reminder to look away
-4. If you're on a call, the timer pauses automatically until you're done
-5. If you step away from your computer, the timer pauses and resets when you return
+数据保存在本机 `~/Library/Application Support/XiMu/daily-timeline.json`，跨天后按日期归档到同目录的 `History/`，菜单可查看过去 7 天。归档不会自动删除。此前版本已覆盖的历史无法恢复。
 
-<div align="center">
-  <img src="assets/menu.png" alt="iCanHazRepose menu" width="280"/>
-</div>
+## 安装与构建
 
-Everything is in the menu — pause, resume, restart, all settings. No separate preferences window.
+下载请查看[XiMu 发布页](https://github.com/Seanicu/XiMu/releases)，未发布的功能需要从源码构建。使用安装了 Xcode 的 Mac 运行以下命令。
 
-## Why the meeting detection actually works
-
-Most break apps check your calendar or look for specific apps running. Both break easily — your calendar doesn't know about the impromptu call your manager just started, and "Zoom is open" doesn't mean you're in a meeting.
-
-iCanHazRepose checks the hardware directly. It uses CoreMediaIO to detect active cameras and CoreAudio for microphones. If something is using your camera or mic right now, you're probably in a call, so it backs off.
-
-This means it works with Zoom, Meet, FaceTime, Teams, Slack huddles, and whatever you end up using next year. Zero configuration.
-
-## Smart idle detection
-
-iCanHazRepose also detects when you've stepped away from your computer. If there's no keyboard or mouse activity for 5 minutes, the timer pauses — and resets to a full work cycle when you return, since you already took a real break.
-
-It's smart about passive screen use too: if you're watching a video (where apps keep the display awake), the timer keeps running so you still get break reminders.
-
-## Install
-
-### Download
-
-**Stable** release — download from the [Releases](https://github.com/deseven/iCanHazRepose/releases) page.
-
-**Dev** build — compiled from the `main` branch: [download](https://d7.wtf/s/iCHR-dev.zip)  
-*(only use this if you need unreleased functionality or want to help with testing)*
-
-### Build from source
-
-```
-git clone https://github.com/deseven/iCanHazRepose.git
-cd iCanHazRepose
+```sh
+git clone --branch custom https://github.com/Seanicu/XiMu.git
+cd XiMu
+swift test
 ./build.sh
 ```
 
-Requires Xcode 15+ and macOS 13+.
+开发版输出到 `dist/XiMu.app`。构建脚本会清理同名旧产物。问题反馈请前往 [Issues](https://github.com/Seanicu/XiMu/issues)。
 
-## Help & Support
 
-- [File an issue](https://github.com/deseven/iCanHazRepose/issues/new) for bugs, suggestions, or questions
-- Discord: https://discord.gg/YE9KyTXRPt
-- Reddit: https://www.reddit.com/r/iCanHazApps
+## 从 iCanHazRepose 迁移
+
+退出旧版后，将 XiMu.app 放在「应用程序」中并打开。首次启动会从旧版复制计时设置、时间轴、历史和日志，保留旧目录和已有的 XiMu 数据。若原来使用开机启动，请在旧版关闭后在新版重新勾选，避免同时运行。新版使用独立标识 `com.seanicu.ximu`。旧版更新器无法直接跨标识升级。
+
+## 构建发布包
+
+运行 `./build.sh release` 生成通用版 `XiMu.app`、`XiMu.zip` 和 `XiMu.dmg`。签名配置见 `.env.example`。更新器读取 Seanicu/XiMu 的正式发布，使用形如 `v1.4.0` 的标签或 `XiMu 1.4.0` 的标题和 `XiMu.zip` 附件。日志路径为 `~/Library/Logs/XiMu/app.log`。

@@ -1,168 +1,61 @@
-import Foundation
-import CoreMediaIO
+import AppKit
 import CoreAudio
 
-class MeetingDetector: ObservableObject {
-    @Published var isInMeeting: Bool = false
-    @Published var meetingSource: String? = nil
+@MainActor
+final class MeetingDetector {
+    private(set) var meetingSource: String?
+    var isInMeeting: Bool { meetingSource != nil }
+
+    static func name(for identifier: String?) -> String? {
+        switch identifier?.lowercased() {
+        case "com.tencent.meeting": return "腾讯会议"
+        case "us.zoom.xos": return "Zoom"
+        default: return nil
+        }
+    }
 
     func check() {
-        let cameraActive = checkCamera()
-        let micActive = checkMicrophone()
-
-        if cameraActive {
-            isInMeeting = true
-            meetingSource = "Camera in use"
-        } else if micActive {
-            isInMeeting = true
-            meetingSource = "Microphone in use"
-        } else {
-            isInMeeting = false
-            meetingSource = nil
+        meetingSource = nil
+        let clients = NSWorkspace.shared.runningApplications.filter { Self.name(for: $0.bundleIdentifier) != nil }
+        guard !clients.isEmpty else { return }
+        guard #available(macOS 14.2, *) else {
+            meetingSource = Self.name(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+            return
         }
-    }
-
-    // MARK: - Camera Detection via CoreMediaIO
-
-    private func checkCamera() -> Bool {
-        var propertyAddress = CMIOObjectPropertyAddress(
-            mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
-            mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
-            mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain)
-        )
-
-        var dataSize: UInt32 = 0
-        var result = CMIOObjectGetPropertyDataSize(
-            CMIOObjectID(kCMIOObjectSystemObject),
-            &propertyAddress,
-            0, nil,
-            &dataSize
-        )
-
-        guard result == kCMIOHardwareNoError, dataSize > 0 else { return false }
-
-        let deviceCount = Int(dataSize) / MemoryLayout<CMIODeviceID>.size
-        var devices = [CMIODeviceID](repeating: 0, count: deviceCount)
-        var dataUsed: UInt32 = 0
-
-        result = CMIOObjectGetPropertyData(
-            CMIOObjectID(kCMIOObjectSystemObject),
-            &propertyAddress,
-            0, nil,
-            dataSize,
-            &dataUsed,
-            &devices
-        )
-
-        guard result == kCMIOHardwareNoError else { return false }
-
-        for device in devices {
-            if isDeviceRunning(device) {
-                return true
+        for process in processes() {
+            // Output also covers listening with the microphone muted.
+            guard value(process, kAudioProcessPropertyIsRunningInput) == 1 ||
+                    value(process, kAudioProcessPropertyIsRunningOutput) == 1,
+                  let pid = value(process, kAudioProcessPropertyPID) else { continue }
+            let processID = pid_t(bitPattern: pid)
+            let executable = NSRunningApplication(processIdentifier: processID)?.executableURL?.path
+            for client in clients {
+                let nested = client.bundleURL.map { executable?.hasPrefix($0.path + "/Contents/") == true } ?? false
+                if processID == client.processIdentifier || nested {
+                    meetingSource = Self.name(for: client.bundleIdentifier)
+                    return
+                }
             }
         }
-
-        return false
     }
 
-    private func isDeviceRunning(_ deviceID: CMIODeviceID) -> Bool {
-        var propertyAddress = CMIOObjectPropertyAddress(
-            mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere),
-            mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
-            mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain)
-        )
-
-        var isRunning: UInt32 = 0
-        let dataSize = UInt32(MemoryLayout<UInt32>.size)
-        var dataUsed: UInt32 = 0
-
-        let result = CMIOObjectGetPropertyData(
-            deviceID,
-            &propertyAddress,
-            0, nil,
-            dataSize,
-            &dataUsed,
-            &isRunning
-        )
-
-        guard result == kCMIOHardwareNoError else { return false }
-        return isRunning != 0
+    private func processes() -> [AudioObjectID] {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var key = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                                             mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &key, 0, nil, &size) == noErr, size > 0 else { return [] }
+        let stride = MemoryLayout<AudioObjectID>.stride
+        var list = [AudioObjectID](repeating: 0, count: Int(size) / stride)
+        guard AudioObjectGetPropertyData(system, &key, 0, nil, &size, &list) == noErr else { return [] }
+        return Array(list.prefix(Int(size) / stride))
     }
 
-    // MARK: - Microphone Detection via CoreAudio
-
-    private func checkMicrophone() -> Bool {
-        var propertyAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-
-        var dataSize: UInt32 = 0
-        var result = AudioObjectGetPropertyDataSize(
-            AudioObjectID(kAudioObjectSystemObject),
-            &propertyAddress,
-            0, nil,
-            &dataSize
-        )
-
-        guard result == kAudioHardwareNoError, dataSize > 0 else { return false }
-
-        let deviceCount = Int(dataSize) / MemoryLayout<AudioDeviceID>.size
-        var devices = [AudioDeviceID](repeating: 0, count: deviceCount)
-
-        result = AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject),
-            &propertyAddress,
-            0, nil,
-            &dataSize,
-            &devices
-        )
-
-        guard result == kAudioHardwareNoError else { return false }
-
-        for device in devices {
-            if isInputDevice(device) && isAudioDeviceRunning(device) {
-                return true
-            }
-        }
-
-        return false
-    }
-
-    private func isInputDevice(_ deviceID: AudioDeviceID) -> Bool {
-        var propertyAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyStreamConfiguration,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-
-        var dataSize: UInt32 = 0
-        let status = AudioObjectGetPropertyDataSize(deviceID, &propertyAddress, 0, nil, &dataSize)
-        // dataSize exceeds the empty AudioBufferList header only when there's at least one AudioBuffer
-        return status == kAudioHardwareNoError
-            && dataSize > MemoryLayout<AudioBufferList>.size - MemoryLayout<AudioBuffer>.size
-    }
-
-    private func isAudioDeviceRunning(_ deviceID: AudioDeviceID) -> Bool {
-        var propertyAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-
-        var isRunning: UInt32 = 0
-        var dataSize = UInt32(MemoryLayout<UInt32>.size)
-
-        let result = AudioObjectGetPropertyData(
-            deviceID,
-            &propertyAddress,
-            0, nil,
-            &dataSize,
-            &isRunning
-        )
-
-        guard result == kAudioHardwareNoError else { return false }
-        return isRunning != 0
+    private func value(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
+        var key = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
+        var result: UInt32 = 0
+        var size = UInt32(MemoryLayout.size(ofValue: result))
+        guard AudioObjectGetPropertyData(object, &key, 0, nil, &size, &result) == noErr else { return nil }
+        return result
     }
 }

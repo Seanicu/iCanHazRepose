@@ -4,6 +4,7 @@ import Combine
 enum ActivityKind: String, Codable, Equatable, Sendable {
     case active
     case idle
+    case paused
 }
 
 struct ActivitySegment: Codable, Equatable, Sendable {
@@ -12,9 +13,63 @@ struct ActivitySegment: Codable, Equatable, Sendable {
     var kind: ActivityKind
 }
 
+enum BreakResult: String, Codable, CaseIterable, Sendable {
+    case completed, skipped, deferred, natural, interrupted
+
+    static let visible: [Self] = [.completed, .skipped, .deferred, .natural]
+
+    var label: String {
+        switch self {
+        case .completed: return L10n.isZh ? "完成" : "Done"
+        case .skipped: return L10n.isZh ? "跳过" : "Skipped"
+        case .deferred: return L10n.isZh ? "推迟" : "Deferred"
+        case .natural: return L10n.isZh ? "自然休息" : "Natural"
+        case .interrupted: return L10n.isZh ? "系统中断" : "Interrupted"
+        }
+    }
+}
+
+struct DailyAnalysis {
+    var active: TimeInterval = 0
+    var idle: TimeInterval = 0
+    var longest: TimeInterval = 0
+    var current: TimeInterval = 0
+    var counts: [BreakResult: Int] = [:]
+
+    var completionRate: Int? {
+        let completed = counts[.completed, default: 0]
+        let decided = completed + counts[.skipped, default: 0]
+        guard decided > 0 else { return nil }
+        return Int((100 * Double(completed) / Double(decided)).rounded())
+    }
+
+    var completionLabel: String {
+        (L10n.isZh ? "完成率 " : "Completion ") + (completionRate.map { "\($0)%" } ?? "—")
+    }
+}
+
 struct BreakMarker: Codable, Equatable, Sendable {
     let timestamp: Date
-    var skipped: Bool
+    let result: BreakResult
+
+    init(timestamp: Date, result: BreakResult) {
+        self.timestamp = timestamp
+        self.result = result
+    }
+
+    private enum CodingKeys: String, CodingKey { case timestamp, result }
+    private enum Legacy: String, CodingKey { case skipped }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        timestamp = try values.decode(Date.self, forKey: .timestamp)
+        if let outcome = try values.decodeIfPresent(BreakResult.self, forKey: .result) {
+            result = outcome
+        } else {
+            let old = try decoder.container(keyedBy: Legacy.self)
+            result = try old.decode(Bool.self, forKey: .skipped) ? .skipped : .completed
+        }
+    }
 }
 
 struct DailyTimelineData: Codable, Equatable, Sendable {
@@ -22,6 +77,32 @@ struct DailyTimelineData: Codable, Equatable, Sendable {
     var firstActiveTime: Date?
     var segments: [ActivitySegment]
     var breakMarkers: [BreakMarker]
+
+    var pendingSince: Date?
+
+    func analysis(within range: ClosedRange<Date>, now: Date) -> DailyAnalysis {
+        var summary = DailyAnalysis()
+        for segment in segments {
+            let start = max(segment.start, range.lowerBound)
+            let end = min(segment.end, range.upperBound)
+            guard end >= start else { continue }
+            let duration = end.timeIntervalSince(start)
+            switch segment.kind {
+            case .active:
+                summary.active += duration
+                summary.longest = max(summary.longest, duration)
+                if range.contains(now), now.timeIntervalSince(end) <= 15 { summary.current = duration }
+            case .idle:
+                summary.idle += duration
+                summary.current = 0
+            case .paused: summary.current = 0
+            }
+        }
+        for marker in breakMarkers where range.contains(marker.timestamp) {
+            summary.counts[marker.result, default: 0] += 1
+        }
+        return summary
+    }
 
     static func empty(for dateString: String) -> DailyTimelineData {
         DailyTimelineData(
@@ -56,12 +137,24 @@ final class DailyActivityTracker: ObservableObject {
             .appendingPathComponent("daily-timeline.json")
     }()
 
-    init() {
-        let today = Self.dayString(for: Date())
-        if let loaded = Self.loadFromDisk(), loaded.dateString == today {
-            self.data = loaded
-        } else {
-            self.data = .empty(for: today)
+    private let url: URL
+    private var archiveFolder: URL { url.deletingLastPathComponent().appendingPathComponent("History") }
+
+    init(file: URL? = nil, now: Date = Date()) {
+        url = file ?? Self.storageURL
+        data = Self.loadFromDisk(url) ?? .empty(for: Self.dayString(for: now))
+        if let pending = data.pendingSince {
+            data.pendingSince = nil
+            data.breakMarkers.append(BreakMarker(timestamp: pending, result: .interrupted))
+            save()
+        }
+        ensureCurrentDay(now)
+    }
+
+    func recentDays(now: Date = Date()) -> [DailyTimelineData] {
+        (1...7).compactMap { offset in
+            guard let day = Calendar.current.date(byAdding: .day, value: -offset, to: now) else { return nil }
+            return Self.loadFromDisk(archiveFolder.appendingPathComponent(Self.dayString(for: day) + ".json"))
         }
     }
 
@@ -131,35 +224,20 @@ final class DailyActivityTracker: ObservableObject {
         save()
     }
 
-    /// Records a system sleep period as `.idle`.
-    func recordIdleInterval(from start: Date, to end: Date) {
-        guard end > start else { return }
-        ensureCurrentDay(end)
-        let startOfDay = Calendar.current.startOfDay(for: end)
-        let clampedStart = max(startOfDay, start)
-        guard end > clampedStart else { return }
-
-        if let lastIndex = data.segments.indices.last,
-           data.segments[lastIndex].kind == .idle,
-           clampedStart.timeIntervalSince(data.segments[lastIndex].end) <= mergeGapThreshold {
-            data.segments[lastIndex].end = max(data.segments[lastIndex].end, end)
-        } else {
-            data.segments.append(ActivitySegment(start: clampedStart, end: end, kind: .idle))
-        }
-        save()
-    }
-
-    func recordBreakTriggered(at timestamp: Date = Date()) {
-        ensureCurrentDay(timestamp)
-        data.breakMarkers.append(BreakMarker(timestamp: timestamp, skipped: false))
-        save()
-    }
-
-    func markLastBreakSkipped(at now: Date = Date()) {
+    func beginBreak(at now: Date = Date()) {
         ensureCurrentDay(now)
-        if let lastIndex = data.breakMarkers.indices.last,
-           now.timeIntervalSince(data.breakMarkers[lastIndex].timestamp) <= 900 {
-            data.breakMarkers[lastIndex].skipped = true
+        data.pendingSince = now
+        save()
+    }
+
+    func record(_ result: BreakResult, at now: Date = Date()) {
+        let start = data.pendingSince
+        data.pendingSince = nil
+        ensureCurrentDay(now)
+        data.breakMarkers.append(BreakMarker(timestamp: now, result: result))
+        if result == .completed, let start {
+            backdateIdleStart(to: start, at: now)
+        } else {
             save()
         }
     }
@@ -175,7 +253,7 @@ final class DailyActivityTracker: ObservableObject {
         let isAutoStart = startHour < 0
         let startDate: Date
         if isAutoStart {
-            startDate = data.firstActiveTime ?? now
+            startDate = min(data.firstActiveTime ?? now, data.breakMarkers.first?.timestamp ?? now)
         } else {
             let clampedStartHour = startHour.clamped(to: 0...23)
             startDate = calendar.date(byAdding: .hour, value: clampedStartHour, to: startOfDay) ?? startOfDay
@@ -194,35 +272,14 @@ final class DailyActivityTracker: ObservableObject {
         return (startDate, endDate, isAutoStart)
     }
 
-    func totals(within range: ClosedRange<Date>) -> (activeSeconds: TimeInterval, idleSeconds: TimeInterval, breakCount: Int) {
-        var active: TimeInterval = 0
-        var idle: TimeInterval = 0
-
-        for segment in data.segments {
-            let clippedStart = max(segment.start, range.lowerBound)
-            let clippedEnd = min(segment.end, range.upperBound)
-            let duration = clippedEnd.timeIntervalSince(clippedStart)
-            guard duration > 0 else { continue }
-            switch segment.kind {
-            case .active: active += duration
-            case .idle: idle += duration
-            }
-        }
-
-        let breaks = data.breakMarkers.reduce(into: 0) { count, marker in
-            if range.contains(marker.timestamp) {
-                count += 1
-            }
-        }
-
-        return (active, idle, breaks)
-    }
-
     // MARK: - Persistence
 
     func save() {
         lastSaveDate = Date()
-        let url = Self.storageURL
+        write(to: url)
+    }
+
+    private func write(to url: URL) {
         do {
             let dir = url.deletingLastPathComponent()
             if !FileManager.default.fileExists(atPath: dir.path) {
@@ -237,8 +294,7 @@ final class DailyActivityTracker: ObservableObject {
         }
     }
 
-    private static func loadFromDisk() -> DailyTimelineData? {
-        let url = storageURL
+    private static func loadFromDisk(_ url: URL) -> DailyTimelineData? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         do {
             let raw = try Data(contentsOf: url)
@@ -254,7 +310,12 @@ final class DailyActivityTracker: ObservableObject {
     private func ensureCurrentDay(_ now: Date) {
         let today = Self.dayString(for: now)
         if data.dateString != today {
+            let pending = data.pendingSince
+            data.pendingSince = nil
+            write(to: archiveFolder.appendingPathComponent(data.dateString + ".json"))
             data = .empty(for: today)
+            data.pendingSince = pending.map { _ in Calendar.current.startOfDay(for: now) }
+            save()
         }
     }
 

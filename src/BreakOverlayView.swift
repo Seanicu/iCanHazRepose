@@ -4,7 +4,6 @@ import SwiftUI
 struct BreakOverlayView: View {
     @ObservedObject var timerManager: TimerManager
     let isPrimary: Bool
-    @AppStorage(SettingsKey.allowSkipBreak) private var allowSkipBreak: Bool = true
     @AppStorage(SettingsKey.appLanguage) private var appLanguage: String = AppLanguage.zh.rawValue
     @State private var breathe = false
     @State private var appeared = false
@@ -85,70 +84,20 @@ struct BreakOverlayView: View {
                     }
 
                     VStack(spacing: 10) {
-                        Text(L10n.breakTitle)
+                        Text(timerManager.tip.text.title)
                             .font(.system(size: 38, weight: .medium, design: .rounded))
                             .foregroundStyle(.white)
                             .opacity(appeared ? 1 : 0)
                             .offset(y: appeared ? 0 : 10)
 
-                        Text(L10n.breakSubtitle)
+                        Text(timerManager.tip.text.subtitle)
                             .font(.system(size: 16, weight: .regular))
                             .foregroundStyle(.white.opacity(0.4))
                             .opacity(appeared ? 1 : 0)
                             .offset(y: appeared ? 0 : 8)
                     }
 
-                    // Skip button with countdown
-                    if allowSkipBreak {
-                        Button(action: { timerManager.skipBreak(reason: "skip button") }) {
-                            HStack(spacing: 10) {
-                                Text(L10n.skip)
-                                    .font(.system(size: 15, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.65))
-
-                                Rectangle()
-                                    .fill(.white.opacity(0.16))
-                                    .frame(width: 1, height: 12)
-
-                                Text(formatTime(timerManager.remainingSeconds))
-                                    .font(.system(size: 15, weight: .regular, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.9))
-                                    .contentTransition(.numericText())
-                                    .opacity(reduceMotion ? 1 : timerManager.graceProgress)
-                                    .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
-
-                                Text("Esc")
-                                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                                    .foregroundStyle(.white.opacity(0.28))
-                            }
-                            .padding(.horizontal, 26)
-                            .padding(.vertical, 10)
-                            .background(.white.opacity(0.08), in: Capsule())
-                            .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 0.5))
-                        }
-                        .buttonStyle(.plain)
-                        .opacity(appeared ? 1 : 0)
-                        .onHover { hovering in
-                            if hovering {
-                                NSCursor.pointingHand.push()
-                            } else {
-                                NSCursor.pop()
-                            }
-                        }
-                    } else {
-                        Text(formatTime(timerManager.remainingSeconds))
-                            .font(.system(size: 15, weight: .regular, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .contentTransition(.numericText())
-                            .opacity(reduceMotion ? 1 : timerManager.graceProgress)
-                            .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 9)
-                            .background(.white.opacity(0.06), in: Capsule())
-                            .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 0.5))
-                            .opacity(appeared ? 1 : 0)
-                    }
-
+                    BreakActions(timerManager: timerManager, compact: false)
                     Spacer()
                 }
             }
@@ -172,6 +121,7 @@ struct BreakOverlayView: View {
     }
 
     private func updateRingProgress() {
+        guard timerManager.state == .onBreak else { return }
         let total = CGFloat(timerManager.breakDurationSeconds)
         let remaining = CGFloat(timerManager.remainingSeconds)
         let progress = total > 0 ? (total - remaining) / total : 0
@@ -194,5 +144,38 @@ private extension View {
         } else {
             self.onChange(of: value) { _ in action() }
         }
+    }
+}
+
+struct BreakActions: View {
+    @ObservedObject var timerManager: TimerManager
+    let compact: Bool
+    @AppStorage(SettingsKey.allowSkipBreak) private var allowSkipBreak = true
+
+    var body: some View {
+        let minutes = timerManager.nextDelayMinutes
+        VStack(spacing: 12) {
+            Text(formatTime(timerManager.state == .onBreak ? timerManager.remainingSeconds : 0))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.85))
+            HStack(spacing: 12) {
+                Button(action: timerManager.deferBreak) {
+                    Label(L10n.isZh ? "稍后提醒 · \(minutes) 分钟" : "Snooze · \(minutes) min",
+                          systemImage: "clock.arrow.circlepath")
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(.white.opacity(0.17), in: Capsule())
+                }
+                if allowSkipBreak {
+                    Button(action: { timerManager.skipBreak() }) {
+                        Text("\(L10n.skip)  Esc")
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .background(.white.opacity(0.08), in: Capsule())
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+        }
+        .font(.system(size: compact ? 13 : 15, weight: .medium))
     }
 }

@@ -15,6 +15,7 @@ class OverlayManager {
     // Carbon global hotkey refs for escape (used by both full and compact overlays)
     private var escapeHotKeyRef: EventHotKeyRef?
     private var ctrlEscapeHotKeyRef: EventHotKeyRef?
+    private var escapeContext: EscapeHandlerContext?
     private var escapeEventHandlerRef: EventHandlerRef?
 
     // MARK: - Full overlay (all screens)
@@ -22,8 +23,12 @@ class OverlayManager {
     func showBreakOverlay(timerManager: TimerManager) {
         dismissOverlay()
 
-        for screen in NSScreen.screens {
-            let isPrimary = screen == NSScreen.main
+        let screens = NSScreen.screens
+        guard let primary = NSScreen.main.flatMap({ screens.contains($0) ? $0 : nil })
+                ?? screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+                ?? screens.first else { return }
+        for screen in screens {
+            let isPrimary = screen == primary
             let view = BreakOverlayView(timerManager: timerManager, isPrimary: isPrimary)
 
             let panel = KeyablePanel(
@@ -63,13 +68,8 @@ class OverlayManager {
 
     // MARK: - Compact overlay (single centered panel for fullscreen apps)
 
-    func showCompactBreakOverlay(timerManager: TimerManager) {
+    func showCompactBreakOverlay(timerManager: TimerManager, on screen: NSScreen) {
         dismissOverlay()
-
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
-            Log.warn("showCompactBreakOverlay aborted: no available screen")
-            return
-        }
 
         let panelWidth: CGFloat = 360
         let panelHeight: CGFloat = 420
@@ -89,7 +89,7 @@ class OverlayManager {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.ignoresMouseEvents = true
+        panel.ignoresMouseEvents = false
 
         // The blur material must be the window's root view for the mask to
         // clip it. Nested inside an NSHostingView (or clipped by SwiftUI),
@@ -126,8 +126,12 @@ class OverlayManager {
 
     // MARK: - Dismiss
 
-    func dismissWithAnimation(completion: @escaping () -> Void = {}) {
+    func dismissWithAnimation() {
         let windows = isCompactMode ? (compactPanel.map { [$0] } ?? []) : overlayWindows
+        uninstallKeyMonitor()
+        overlayWindows.removeAll()
+        compactPanel = nil
+        isCompactMode = false
         for window in windows {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.4
@@ -135,9 +139,8 @@ class OverlayManager {
                 window.animator().alphaValue = 0
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-            self?.dismissOverlay()
-            completion()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            windows.forEach { $0.orderOut(nil) }
         }
     }
 
@@ -168,7 +171,7 @@ class OverlayManager {
 
         registerEscapeHotkey { [weak timerManager] in
             DispatchQueue.main.async {
-                timerManager?.skipBreak(reason: "escape hotkey")
+                timerManager?.skipBreak()
             }
         }
     }
@@ -182,6 +185,7 @@ class OverlayManager {
     private func registerEscapeHotkey(handler: @escaping () -> Void) {
         unregisterEscapeHotkey()
 
+        guard escapeEventHandlerRef == nil else { return }
         let signature = fourCharCode("reps")
 
         // Hotkey 1: Escape (no modifiers)
@@ -219,10 +223,10 @@ class OverlayManager {
             eventKind: UInt32(kEventHotKeyPressed)
         )
 
-        // Use the handler directly via a heap-allocated context to avoid
-        // Unmanaged pointer complexity with a closure capture.
+        // Carbon borrows this reference until RemoveEventHandler succeeds.
         let ctx = EscapeHandlerContext(handler: handler)
-        let ctxPtr = Unmanaged.passRetained(ctx).toOpaque()
+        escapeContext = ctx
+        let ctxPtr = Unmanaged.passUnretained(ctx).toOpaque()
 
         let installStatus = InstallEventHandler(
             GetApplicationEventTarget(),
@@ -250,7 +254,6 @@ class OverlayManager {
         )
 
         if installStatus != noErr {
-            Unmanaged<EscapeHandlerContext>.fromOpaque(ctxPtr).release()
             unregisterEscapeHotkey()
         }
     }
@@ -265,9 +268,13 @@ class OverlayManager {
             ctrlEscapeHotKeyRef = nil
         }
         if let handlerRef = escapeEventHandlerRef {
-            RemoveEventHandler(handlerRef)
+            guard RemoveEventHandler(handlerRef) == noErr else {
+                Log.warn("Could not remove Escape handler")
+                return
+            }
             escapeEventHandlerRef = nil
         }
+        escapeContext = nil
     }
 }
 

@@ -5,14 +5,20 @@ struct TimelineMenuView: View {
     let startDate: Date
     let endDate: Date
     let isAutoStart: Bool
-    let activeSeconds: TimeInterval
-    let idleSeconds: TimeInterval
-    let breakCount: Int
+    let summary: DailyAnalysis
     let now: Date
 
     private static let activeColor = Color(red: 0.16, green: 0.44, blue: 0.98)
     private static let idleColor = Color(red: 0.30, green: 0.85, blue: 0.34)
-    private static let breakColor = Color(red: 1.0, green: 0.58, blue: 0.12)
+    private func color(for result: BreakResult) -> Color {
+        switch result {
+        case .completed: return .teal
+        case .skipped: return .pink
+        case .deferred: return .orange
+        case .natural: return .green
+        case .interrupted: return .secondary
+        }
+    }
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -22,25 +28,24 @@ struct TimelineMenuView: View {
     }()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 3) {
             // Header + compact color-coded summary
             HStack(spacing: 6) {
-                Text(L10n.timelineTitle)
+                Text(L10n.isZh ? "今日" : "Today")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
 
                 Spacer(minLength: 4)
 
                 HStack(spacing: 8) {
-                    legendStat(color: Self.activeColor, text: formatShortDuration(activeSeconds))
-                    legendStat(color: Self.idleColor, text: formatShortDuration(idleSeconds))
-                    breakLegendStat(text: L10n.timelineBreakCount(breakCount))
+                    legendStat(color: Self.activeColor, text: (L10n.isZh ? "活跃 " : "Active ") + formatShortDuration(summary.active))
+                    legendStat(color: Self.idleColor, text: (L10n.isZh ? "休息 " : "Idle ") + formatShortDuration(summary.idle))
                 }
             }
 
             // Timeline progress bar with colored segments & slim break tag markers
             Canvas { context, size in
-                let barHeight: CGFloat = 10
+                let barHeight: CGFloat = 7
                 let barY: CGFloat = 7
                 let barRect = CGRect(x: 0, y: barY, width: size.width, height: barHeight)
                 let trackPath = Path(roundedRect: barRect, cornerRadius: barHeight / 2)
@@ -65,6 +70,7 @@ struct TimelineMenuView: View {
                         let w = max(1.5, (endFrac - startFrac) * size.width)
                         let rect = CGRect(x: x, y: barY, width: w, height: barHeight)
 
+                        guard segment.kind != .paused else { continue }
                         let color = segment.kind == .active ? Self.activeColor : Self.idleColor
                         layerCtx.fill(Path(rect), with: .color(color))
                     }
@@ -86,7 +92,7 @@ struct TimelineMenuView: View {
 
                 // Break markers: slim vertical tag + tiny top bookmark pointer
                 let tagHalfWidth: CGFloat = 2.4
-                for marker in data.breakMarkers {
+                for marker in data.breakMarkers where marker.result != .interrupted {
                     guard marker.timestamp >= startDate && marker.timestamp <= endDate else { continue }
                     let frac = CGFloat(marker.timestamp.timeIntervalSince(startDate) / totalSpan)
                     let cx = min(max(tagHalfWidth, frac * size.width), size.width - tagHalfWidth)
@@ -98,7 +104,7 @@ struct TimelineMenuView: View {
                     let stemRect = CGRect(x: cx - 0.75, y: barY - 1, width: 1.5, height: barHeight + 2)
                     context.fill(
                         Path(roundedRect: stemRect, cornerRadius: 0.75),
-                        with: .color(marker.skipped ? Self.breakColor.opacity(0.75) : Self.breakColor)
+                        with: .color(color(for: marker.result))
                     )
 
                     // Compact downward bookmark triangle above the bar
@@ -108,15 +114,10 @@ struct TimelineMenuView: View {
                     flag.addLine(to: CGPoint(x: cx, y: 5.5))
                     flag.closeSubpath()
 
-                    if marker.skipped {
-                        context.fill(flag, with: .color(.white.opacity(0.9)))
-                        context.stroke(flag, with: .color(Self.breakColor), lineWidth: 1.0)
-                    } else {
-                        context.fill(flag, with: .color(Self.breakColor))
-                    }
+                    context.fill(flag, with: .color(color(for: marker.result)))
                 }
             }
-            .frame(height: 20)
+            .frame(height: 16)
 
             // Time axis labels
             HStack {
@@ -128,10 +129,28 @@ struct TimelineMenuView: View {
             }
             .font(.system(size: 10, weight: .regular).monospacedDigit())
             .foregroundStyle(.secondary.opacity(0.85))
+            HStack {
+                Text(L10n.isZh ? "连续用眼" : "Use (est.)")
+                Spacer()
+                Text((L10n.isZh ? "当前 " : "Now ") + formatShortDuration(summary.current))
+                Text((L10n.isZh ? "最长 " : "Max ") + formatShortDuration(summary.longest))
+            }
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            HStack(spacing: 0) {
+                ForEach(BreakResult.visible, id: \.self) { result in
+                    if result != .completed { Spacer(minLength: 3) }
+                    HStack(spacing: 3) {
+                        Circle().fill(color(for: result)).frame(width: 5, height: 5)
+                        Text(result.label).foregroundStyle(.secondary)
+                        Text(String(summary.counts[result, default: 0])).fontWeight(.semibold)
+                    }
+                }
+            }
+            .font(.system(size: 11).monospacedDigit())
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(width: 280)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(width: 236)
     }
 
     private func legendStat(color: Color, text: String) -> some View {
@@ -139,17 +158,6 @@ struct TimelineMenuView: View {
             Circle()
                 .fill(color)
                 .frame(width: 6, height: 6)
-            Text(text)
-                .font(.system(size: 10, weight: .medium).monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func breakLegendStat(text: String) -> some View {
-        HStack(spacing: 3) {
-            RoundedRectangle(cornerRadius: 1)
-                .fill(Self.breakColor)
-                .frame(width: 2.5, height: 8)
             Text(text)
                 .font(.system(size: 10, weight: .medium).monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -179,6 +187,7 @@ struct TimelineMenuView: View {
     }
 
     private func formatShortDuration(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return "\(Int(seconds))s" }
         let totalMinutes = Int(seconds) / 60
         let hours = totalMinutes / 60
         let mins = totalMinutes % 60

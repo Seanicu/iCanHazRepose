@@ -37,16 +37,18 @@ struct GitHubRelease: Decodable {
         case name, body, prerelease, assets
     }
 
-    /// Extract version from release title (format: "iCanHazRepose x.x.x" or "iCHR x.x.x")
     var parsedVersion: String? {
-        guard let name else { return nil }
-        let pattern = #"(?:iCanHazRepose|iCHR)\s+v?(\d+\.\d+\.\d+)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
-              let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
-              let range = Range(match.range(at: 1), in: name) else {
-            return nil
+        for value in [tagName, name ?? ""] {
+            let pattern = #/(?i)^(?:息目\s*)?(?:XiMu\s*)?v?(\d+\.\d+\.\d+)(?:\s.*)?$/#
+            if let match = value.firstMatch(of: pattern) {
+                return String(match.1)
+            }
         }
-        return String(name[range])
+        return nil
+    }
+
+    var updateAsset: GitHubAsset? {
+        assets.first { $0.name == "XiMu.zip" }
     }
 }
 
@@ -84,17 +86,17 @@ enum UpdateError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidGitHubResponse:
-            return "GitHub returned an invalid response."
+            return L10n.isZh ? "GitHub 返回的更新信息无效。" : "GitHub returned an invalid response."
         case .invalidDownloadedBundle:
-            return "The downloaded update does not contain a valid app bundle."
+            return L10n.isZh ? "更新包中没有有效的 XiMu 应用。" : "The downloaded update does not contain a valid app bundle."
         case .invalidArchiveEntry(let entry):
-            return "The downloaded archive contains an unsafe entry: \(entry)"
+            return L10n.isZh ? "更新包中存在不安全的路径：\(entry)" : "The downloaded archive contains an unsafe entry: \(entry)"
         case .missingCodeSigningInfo:
-            return "A bundle is missing required code-signing information."
+            return L10n.isZh ? "无法验证应用签名。" : "A bundle is missing required code-signing information."
         case .mismatchedCodeSigningInfo:
-            return "The downloaded app was signed by a different identity."
+            return L10n.isZh ? "更新包与当前应用的签名身份不一致。" : "The downloaded app was signed by a different identity."
         case .processFailed(let url, let status):
-            return "\(url.path) failed with status \(status)"
+            return L10n.isZh ? "\(url.lastPathComponent) 执行失败，状态码为 \(status)。" : "\(url.path) failed with status \(status)"
         }
     }
 }
@@ -172,15 +174,15 @@ class UpdateManager {
                 let releases = try await fetchReleases()
                 let currentVersion = Self.currentAppVersion
 
-                // Find the latest non-prerelease release that has a valid version and iCHR.zip
+                // Find the latest non-prerelease release that has a valid version and XiMu.zip
                 let latestRelease = releases
                     .filter { $0.parsedVersion != nil && !$0.prerelease }
                     .sorted { SemVer($0.parsedVersion!) > SemVer($1.parsedVersion!) }
                     .first { release in
-                        release.assets.contains(where: { $0.name == "iCHR.zip" })
+                        release.updateAsset != nil
                     }
 
-                guard let release = latestRelease, let version = release.parsedVersion else {
+                guard let release = latestRelease, let version = release.parsedVersion, let asset = release.updateAsset else {
                     Log.info("no update available")
                     await MainActor.run {
                         _isChecking = false
@@ -208,11 +210,10 @@ class UpdateManager {
                     return
                 }
 
-                let asset = release.assets.first(where: { $0.name == "iCHR.zip" })!
                 let updateInfo = UpdateInfo(
                     version: version,
                     releaseTitle: release.name ?? version,
-                    changelog: release.body ?? "No changelog available.",
+                    changelog: release.body ?? (L10n.isZh ? "暂无更新说明。" : "No changelog available."),
                     downloadURL: asset.browserDownloadURL
                 )
 
@@ -261,7 +262,7 @@ class UpdateManager {
         )
 
         // Download zip
-        let downloadURL = tmpdir.appendingPathComponent("iCHR.zip")
+        let downloadURL = tmpdir.appendingPathComponent("XiMu.zip")
         let (downloadedURL, _) = try await session.download(from: updateInfo.downloadURL)
         try FileManager.default.moveItem(at: downloadedURL, to: downloadURL)
 
@@ -281,7 +282,8 @@ class UpdateManager {
         let appBundleURL = try findAppBundle(in: extractionDir)
 
         // Verify code signature
-        guard let downloadedBundle = Bundle(url: appBundleURL) else {
+        guard let downloadedBundle = Bundle(url: appBundleURL),
+              downloadedBundle.bundleIdentifier == AppConstants.bundleID else {
             throw UpdateError.invalidDownloadedBundle
         }
         try verifyCodeSignature(current: .main, candidate: downloadedBundle)
@@ -307,7 +309,7 @@ class UpdateManager {
             stagingDir: tmpdir
         )
 
-        NSApp.terminate(nil)
+        await MainActor.run { NSApp.terminate(nil) }
     }
 
     // MARK: - Helpers

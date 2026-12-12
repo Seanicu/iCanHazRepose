@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// Persistent file + stdout logger.
-/// Writes timestamped log lines to `~/Library/Logs/iCanHazRepose/app.log`
+/// Writes timestamped log lines to `~/Library/Logs/XiMu/app.log`
 /// with automatic size-based rotation, and mirrors output to stdout.
 enum Log {
     enum Level: String {
@@ -12,8 +12,8 @@ enum Log {
         case error = "ERROR"
     }
 
-    private static let queue = DispatchQueue(label: "wtf.d7.icanhazrepose.log", qos: .utility)
-    private static let osLogger = Logger(subsystem: "wtf.d7.icanhazrepose", category: "app")
+    private static let queue = DispatchQueue(label: "com.seanicu.ximu.log", qos: .utility)
+    private static let osLogger = Logger(subsystem: "com.seanicu.ximu", category: "app")
     private static let maxFileSizeBytes: UInt64 = 5 * 1024 * 1024 // 5 MB
 
     private static let timestampFormatter: DateFormatter = {
@@ -66,7 +66,7 @@ enum Log {
 
     private static func log(_ level: Level, _ message: String) {
         let now = Date()
-        print("[\(AppConstants.appShortName)] [\(level.rawValue)] \(message)")
+        print("[\(AppConstants.appName)] [\(level.rawValue)] \(message)")
 
         switch level {
         case .debug: osLogger.debug("\(message, privacy: .public)")

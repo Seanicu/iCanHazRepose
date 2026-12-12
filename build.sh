@@ -2,9 +2,9 @@
 
 set -euo pipefail
 
-name="iCanHazRepose"
-shortName="iCHR"
-ident="wtf.d7.icanhazrepose"
+name="XiMu"
+shortName="$name"
+ident="com.seanicu.ximu"
 loc="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 logFile="$loc/build.log"
 logMark=1
@@ -43,15 +43,24 @@ else
     buildConfig="debug"
 fi
 
+# Accept legacy signing settings during the rename.
+for key in SIGNING_IDENTITY NOTARY_PROFILE APPLE_ID TEAM_ID APP_PASSWORD; do
+    current="XIMU_$key"
+    legacy="ICHR_$key"
+    if [ -z "${!current:-}" ]; then
+        printf -v "$current" '%s' "${!legacy:-}"
+    fi
+done
+
 # ── Determine signing & notarization ─────────────────────────────────
 can_sign=false
 can_notarize=false
 
-if [ -n "${ICHR_SIGNING_IDENTITY:-}" ] && [ "$mode" != "dev" ]; then
+if [ -n "${XIMU_SIGNING_IDENTITY:-}" ] && [ "$mode" != "dev" ]; then
     can_sign=true
-    if [ -n "${ICHR_NOTARY_PROFILE:-}" ]; then
+    if [ -n "${XIMU_NOTARY_PROFILE:-}" ]; then
         can_notarize=true
-    elif [ -n "${ICHR_APPLE_ID:-}" ] && [ -n "${ICHR_TEAM_ID:-}" ] && [ -n "${ICHR_APP_PASSWORD:-}" ]; then
+    elif [ -n "${XIMU_APPLE_ID:-}" ] && [ -n "${XIMU_TEAM_ID:-}" ] && [ -n "${XIMU_APP_PASSWORD:-}" ]; then
         can_notarize=true
     fi
 fi
@@ -98,7 +107,7 @@ run_step() {
 # ── Step functions ───────────────────────────────────────────────────
 
 do_init_log() {
-    echo "=== iCanHazRepose build log ===" > "$logFile"
+    echo "=== XiMu build log ===" > "$logFile"
     echo "Date: $(date)" >> "$logFile"
     echo "Mode: $mode" >> "$logFile"
     echo "Signing: $can_sign" >> "$logFile"
@@ -166,7 +175,7 @@ do_create_bundle() {
 do_codesign() {
     xattr -cr "$loc/dist/$name.app"
     if [ "$can_sign" = true ]; then
-        codesign --force --deep --sign "$ICHR_SIGNING_IDENTITY" \
+        codesign --force --deep --sign "$XIMU_SIGNING_IDENTITY" \
             --options runtime \
             --timestamp \
             "$loc/dist/$name.app"
@@ -189,7 +198,9 @@ do_create_dmg() {
     rm -rf "$dmgStaging"
     mkdir -p "$dmgStaging"
     cp -R "$loc/dist/$name.app" "$dmgStaging/"
-    if command -v create-dmg >/dev/null 2>&1; then
+    if command -v dmgbuild >/dev/null 2>&1; then
+        dmgbuild -s "$loc/res/dmg/settings.py" "$name" "$loc/dist/$shortName.dmg"
+    elif command -v create-dmg >/dev/null 2>&1; then
         create-dmg \
             --volname "$name" \
             --volicon "$loc/res/main.icns" \
@@ -214,18 +225,18 @@ do_create_dmg() {
 }
 
 do_sign_dmg() {
-    codesign --force --sign "$ICHR_SIGNING_IDENTITY" --timestamp "$loc/dist/$shortName.dmg"
+    codesign --force --sign "$XIMU_SIGNING_IDENTITY" --timestamp "$loc/dist/$shortName.dmg"
 }
 
 do_notarize() {
     local file="$1"
-    if [ -n "${ICHR_NOTARY_PROFILE:-}" ]; then
-        xcrun notarytool submit "$file" --keychain-profile "$ICHR_NOTARY_PROFILE" --wait
+    if [ -n "${XIMU_NOTARY_PROFILE:-}" ]; then
+        xcrun notarytool submit "$file" --keychain-profile "$XIMU_NOTARY_PROFILE" --wait
     else
         xcrun notarytool submit "$file" \
-            --apple-id "$ICHR_APPLE_ID" \
-            --team-id "$ICHR_TEAM_ID" \
-            --password "$ICHR_APP_PASSWORD" \
+            --apple-id "$XIMU_APPLE_ID" \
+            --team-id "$XIMU_TEAM_ID" \
+            --password "$XIMU_APP_PASSWORD" \
             --wait
     fi
 }

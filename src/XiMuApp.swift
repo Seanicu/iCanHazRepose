@@ -1,7 +1,7 @@
 import AppKit
 
 @main
-struct ReposeApp {
+struct XiMuApp {
     static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()

@@ -2,16 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "iCanHazRepose",
+    name: "XiMu",
     platforms: [
         .macOS(.v13)
     ],
     dependencies: [],
     targets: [
         .executableTarget(
-            name: "iCanHazRepose",
+            name: "XiMu",
             dependencies: [],
             path: "src"
         ),
+        .testTarget(name: "XiMuTests", dependencies: ["XiMu"], path: "Tests"),
     ]
 )

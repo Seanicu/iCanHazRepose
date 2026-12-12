@@ -21,17 +21,13 @@ enum L10n {
     static var isZh: Bool { language == .zh }
 
     static var appName: String {
-        isZh ? "息目" : AppConstants.appName
+        isZh ? "息目 XiMu" : AppConstants.appName
     }
 
     // MARK: - Menu Bar Text
 
     static func menuBarBreak(_ time: String) -> String {
         isZh ? "休息 \(time)" : "Break \(time)"
-    }
-
-    static func menuBarMeeting(_ time: String) -> String {
-        isZh ? "会议 \(time)" : "Meeting \(time)"
     }
 
     static var menuBarMeetingPending: String {
@@ -53,18 +49,11 @@ enum L10n {
     }
 
     static var statusInMeeting: String {
-        isZh ? "会议中" : "In meeting"
+        isZh ? "会议中，继续计时" : "In meeting · Timer running"
     }
 
     static var statusOnBreak: String {
         isZh ? "休息中" : "On a break"
-    }
-
-    static func statusPausedMeeting(_ source: String?) -> String {
-        if let source {
-            return isZh ? "已暂停 — \(source)" : "Paused — \(source)"
-        }
-        return isZh ? "已暂停 — 会议中" : "Paused — Meeting"
     }
 
     static func statusBreakPending(_ source: String?) -> String {
@@ -97,9 +86,6 @@ enum L10n {
     static var timelineStartAuto: String { isZh ? "自动（今日首次使用）" : "Auto (First Active Today)" }
     static var timelineTitle: String { isZh ? "今日时间轴" : "Today's Timeline" }
     static var timelineAutoBadge: String { isZh ? "自动" : "Auto" }
-    static func timelineBreakCount(_ count: Int) -> String {
-        isZh ? "\(count)次" : "\(count)"
-    }
     static func formatHour(_ hour: Int) -> String {
         String(format: "%02d:00", hour)
     }
@@ -119,7 +105,7 @@ enum L10n {
         }
     }
 
-    static var pauseDuringMeetings: String { isZh ? "会议期间暂停" : "Pause During Meetings" }
+    static var pauseDuringMeetings: String { isZh ? "会议期间延后提醒（腾讯会议、Zoom）" : "Delay during Tencent Meeting / Zoom" }
     static var pauseWhenIdle: String { isZh ? "闲置时暂停" : "Pause When Idle" }
     static var addIdleTimeInsteadOfReset: String { isZh ? "闲置叠加恢复（不直接重置）" : "Add Idle Time Instead of Reset" }
     static var allowSkipBreak: String { isZh ? "允许跳过休息" : "Allow Skip Break" }
@@ -134,10 +120,6 @@ enum L10n {
 
     // MARK: - Break Overlay
 
-    static var breakTitle: String { isZh ? "放松休息，喝口水" : "Time to Rest & Hydrate" }
-    static var breakSubtitle: String {
-        isZh ? "移开视线远眺，喝口温水，舒展一下身体" : "Look away from the screen, take a sip of water, and stretch"
-    }
     static var skip: String { isZh ? "跳过" : "Skip" }
 
     // MARK: - About Window

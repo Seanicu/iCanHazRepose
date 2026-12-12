@@ -3,7 +3,6 @@ import SwiftUI
 
 struct CompactBreakOverlayView: View {
     @ObservedObject var timerManager: TimerManager
-    @AppStorage(SettingsKey.allowSkipBreak) private var allowSkipBreak: Bool = true
     @AppStorage(SettingsKey.appLanguage) private var appLanguage: String = AppLanguage.zh.rawValue
     @State private var breathe = false
     @State private var appeared = false
@@ -18,7 +17,7 @@ struct CompactBreakOverlayView: View {
             // Dark tint over the window's blur material (added in OverlayManager)
             Color.black.opacity(0.3)
 
-            VStack(spacing: 28) {
+            VStack(spacing: 22) {
                 // Progress ring with breathing animation
                 ZStack {
                     // Outer breathing ring
@@ -62,59 +61,20 @@ struct CompactBreakOverlayView: View {
                 }
 
                 VStack(spacing: 8) {
-                    Text(L10n.breakTitle)
+                    Text(timerManager.tip.text.title)
                         .font(.system(size: 24, weight: .medium, design: .rounded))
                         .foregroundStyle(.white)
                         .opacity(appeared ? 1 : 0)
 
-                    Text(L10n.breakSubtitle)
+                    Text(timerManager.tip.text.subtitle)
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(.white.opacity(0.4))
                         .opacity(appeared ? 1 : 0)
                 }
 
-                // Escape hint with countdown (non-clickable — mouse passes through to fullscreen app)
-                if allowSkipBreak {
-                    HStack(spacing: 8) {
-                        Text(L10n.skip)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.65))
-
-                        Rectangle()
-                            .fill(.white.opacity(0.16))
-                            .frame(width: 1, height: 11)
-
-                        Text(formatTime(timerManager.remainingSeconds))
-                            .font(.system(size: 13, weight: .regular, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .contentTransition(.numericText())
-                            .opacity(reduceMotion ? 1 : timerManager.graceProgress)
-                            .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
-
-                        Text("Esc")
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.28))
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 8)
-                    .background(.white.opacity(0.08), in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 0.5))
-                    .opacity(appeared ? 1 : 0)
-                } else {
-                    Text(formatTime(timerManager.remainingSeconds))
-                        .font(.system(size: 13, weight: .regular, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .contentTransition(.numericText())
-                        .opacity(reduceMotion ? 1 : timerManager.graceProgress)
-                        .animation(.easeOut(duration: 1), value: timerManager.graceProgress)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 7)
-                        .background(.white.opacity(0.06), in: Capsule())
-                        .overlay(Capsule().stroke(.white.opacity(0.1), lineWidth: 0.5))
-                        .opacity(appeared ? 1 : 0)
-                }
+                BreakActions(timerManager: timerManager, compact: true)
             }
-            .padding(40)
+            .padding(22)
         }
         .frame(width: 360, height: 420)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -142,6 +102,7 @@ struct CompactBreakOverlayView: View {
     }
 
     private func updateRingProgress() {
+        guard timerManager.state == .onBreak else { return }
         let total = CGFloat(timerManager.breakDurationSeconds)
         let remaining = CGFloat(timerManager.remainingSeconds)
         let progress = total > 0 ? (total - remaining) / total : 0

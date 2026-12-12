@@ -5,23 +5,23 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>English</string>
 	<key>CFBundleExecutable</key>
-	<string>iCanHazRepose</string>
+	<string>XiMu</string>
 	<key>CFBundleIconFile</key>
 	<string>main.icns</string>
 	<key>CFBundleIdentifier</key>
-	<string>wtf.d7.icanhazrepose</string>
+	<string>com.seanicu.ximu</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>iCanHazRepose</string>
+	<string>XiMu</string>
 	<key>CFBundleDisplayName</key>
-	<string>iCanHazRepose</string>
+	<string>XiMu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.3.0</string>
+	<string>1.4.3</string>
 	<key>CFBundleVersion</key>
-	<string>1.3.0</string>
+	<string>1.4.3</string>
 	<key>CSResourcesFileMapped</key>
 	<true/>
 	<key>NSHighResolutionCapable</key>

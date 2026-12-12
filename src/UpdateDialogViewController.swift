@@ -43,10 +43,10 @@ class UpdateDialogViewController: NSViewController {
     private func setupUI() {
         let container = view
 
-        let appName = AppConstants.appName
+        let appName = L10n.appName
 
         // Header: "A new version of {appName} was found."
-        let headerText = "A new version of \(appName) was found."
+        let headerText = L10n.isZh ? "发现新版 \(appName)" : "A new version of \(appName) was found."
         let headerLabel = NSTextField(wrappingLabelWithString: headerText)
         headerLabel.font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
         headerLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -86,24 +86,24 @@ class UpdateDialogViewController: NSViewController {
         }
 
         // Question label
-        let questionLabel = NSTextField(labelWithString: "Would you like to update?")
+        let questionLabel = NSTextField(labelWithString: L10n.isZh ? "要立即更新吗？" : "Would you like to update?")
         questionLabel.font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
         questionLabel.translatesAutoresizingMaskIntoConstraints = false
 
         // Buttons
-        skipButton.title = "Skip this version"
+        skipButton.title = L10n.isZh ? "跳过此版本" : "Skip this version"
         skipButton.bezelStyle = .rounded
         skipButton.translatesAutoresizingMaskIntoConstraints = false
         skipButton.target = self
         skipButton.action = #selector(skipClicked)
 
-        laterButton.title = "Later"
+        laterButton.title = L10n.isZh ? "稍后提醒" : "Later"
         laterButton.bezelStyle = .rounded
         laterButton.translatesAutoresizingMaskIntoConstraints = false
         laterButton.target = self
         laterButton.action = #selector(laterClicked)
 
-        updateButton.title = "Update"
+        updateButton.title = L10n.isZh ? "立即更新" : "Update"
         updateButton.bezelStyle = .rounded
         updateButton.keyEquivalent = "\r" // default button
         updateButton.translatesAutoresizingMaskIntoConstraints = false
@@ -168,22 +168,24 @@ class UpdateDialogViewController: NSViewController {
 
     @objc private func skipClicked() {
         onSkip()
-        dismissSheet()
+        dismissDialog()
     }
 
     @objc private func laterClicked() {
-        dismissSheet()
+        dismissDialog()
     }
 
     @objc private func updateClicked() {
         onUpdate()
-        dismissSheet()
+        dismissDialog()
     }
 
-    private func dismissSheet() {
-        if let sheetWindow = view.window,
-           let parentWindow = sheetWindow.sheetParent {
-            parentWindow.endSheet(sheetWindow)
+    private func dismissDialog() {
+        guard let window = view.window else { return }
+        if let parent = window.sheetParent {
+            parent.endSheet(window)
+        } else {
+            window.close()
         }
     }
 }
